@@ -13,6 +13,10 @@ will notice. Keep each line short and free of technical words.
 - A new **middle or first** number (4.5.x → 4.6.0) is a big update: everyone
   older sees the full-screen update when they open the app.
 
+## 4.7.2
+- On a Mac, double-click the film (or press F) to watch it full screen, like on Windows. Double-clicking no longer skips ahead.
+- Behind-the-scenes improvements that help us find and fix problems faster.
+
 ## 4.7.1
 - The keyboard no longer pops up over the film when you play something you found in Search.
 - Messages at the bottom of the screen now sit just above the buttons, instead of floating too high.

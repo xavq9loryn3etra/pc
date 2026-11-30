@@ -308,7 +308,7 @@ class _FloatingBottomNavBarState extends State<FloatingBottomNavBar>
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: SvgPicture.asset(
-                  'assets/ask-ai.svg',
+                  'assets/ask-logo.svg',
                   height: _kAskLogoHeight,
                   width: _kAskLogoWidth,
                   semanticsLabel: label,

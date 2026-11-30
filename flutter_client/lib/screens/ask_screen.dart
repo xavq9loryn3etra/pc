@@ -443,7 +443,7 @@ class _AskScreenState extends State<AskScreen> {
       title: Semantics(
         label: 'Popcorn Ask',
         image: true,
-        child: SvgPicture.asset('assets/ask-ai.svg', height: 30),
+        child: SvgPicture.asset('assets/ask-logo.svg', height: 30),
       ),
       body: (context, isDesktop, padding) {
         final side = isDesktop ? 60.0 : 16.0;

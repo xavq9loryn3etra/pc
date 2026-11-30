@@ -80,6 +80,7 @@ Popcorn is a Flutter movie and series streaming app (phones, iPad, Windows, Andr
 ## Website (popcorn-organization/popcorn, `docs/`)
 
 - Pages: Home, Features, Download, Help. Every page has the identical top bar, full width and footer. Check for sideways overflow at 320–1920 px widths before pushing.
+- **Home page sides (30 Nov 2026):** on wide screens the gap left of the words, between the words and the icon, and right of the icon are all the same (the words' width is measured by the page's script). The menu bar stays where it is on every page. Test it served over http (e.g. `python -m http.server`): opened as a file, the icon cutout doesn't show.
 - **No tag chips:** no small outlined capsule labels (version capsules, uppercase eyebrows, "THIS DEVICE"). Use plain text.
 - **No decorative icons:** no icon-in-a-square tiles, no icons beside links, no tick circles, no numbered circles. They look AI-generated. Platform logos on download buttons are fine, as are the owner's own badges (Ask AI, surround, CC, GEN CC).
 - Real screenshots only (film: *Possible Love*; series: *Ghosts*). Prefer the owner's own iPhone screenshots and don't crop them tightly.

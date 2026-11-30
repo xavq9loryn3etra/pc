@@ -23,6 +23,17 @@ else()
       "Debug" "Profile" "Release")
   endif()
 endif()
+# Debug-info files (.pdb) for release builds too, so a crash in Popcorn's
+# own Windows code (the window, single-instance start-up, plugins) shows
+# function names in Sentry: the release workflow uploads them there. The
+# code itself is unchanged: /Zi only writes the .pdb beside it, and
+# /OPT:REF,ICF keep the linker's usual release trimming. The installer
+# leaves the .pdb files out (installer/build_installer.ps1).
+string(APPEND CMAKE_C_FLAGS_RELEASE " /Zi")
+string(APPEND CMAKE_CXX_FLAGS_RELEASE " /Zi")
+string(APPEND CMAKE_EXE_LINKER_FLAGS_RELEASE " /DEBUG /OPT:REF /OPT:ICF")
+string(APPEND CMAKE_SHARED_LINKER_FLAGS_RELEASE " /DEBUG /OPT:REF /OPT:ICF")
+
 # Define settings for the Profile build mode.
 set(CMAKE_EXE_LINKER_FLAGS_PROFILE "${CMAKE_EXE_LINKER_FLAGS_RELEASE}")
 set(CMAKE_SHARED_LINKER_FLAGS_PROFILE "${CMAKE_SHARED_LINKER_FLAGS_RELEASE}")

@@ -44,7 +44,12 @@ class TvDevice {
   @visibleForTesting
   static set debugIsLowMemory(bool value) => _lowMemory = value;
 
-  static Future<void> init() async {
+  /// Finds out once; later calls (crash reports ask too, at the same
+  /// time as main()) wait for that same answer.
+  static Future<void> init() => _init ??= _detect();
+  static Future<void>? _init;
+
+  static Future<void> _detect() async {
     if (_lowMemoryTest) _lowMemory = true;
     if (!Platform.isAndroid) return;
     const channel = MethodChannel('popcorn/device');

@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart' show kReleaseMode;
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
 import 'tv_device.dart';
@@ -46,8 +48,19 @@ class CrashReports {
   static Future<void> start() async {
     if (!enabled) return;
     try {
+      final info = await PackageInfo.fromPlatform();
+      await TvDevice.init();
       await SentryFlutter.init((options) {
         options.dsn = _dsn;
+        // One name per version on every device ("Popcorn@4.7.2+83"), so a
+        // version is one line under Releases and an issue resolved in it
+        // covers phones, TVs and Windows alike. Left to itself, each
+        // platform names it after its own package id.
+        options.release = 'Popcorn@${info.version}+${info.buildNumber}';
+        options.dist = info.buildNumber;
+        // Which kind of device: the owner's dashboard counts devices per
+        // day for each (every report here is from a release build anyway).
+        options.environment = deviceKind;
         options.sendDefaultPii = false;
         // Crashes and freezes only: no speed measurements, no
         // screenshots or screen recordings.
@@ -60,6 +73,14 @@ class CrashReports {
     } catch (_) {
       // Reporting must never be the reason the app doesn't start.
     }
+  }
+
+  /// "phone" (phones and tablets, Android and iPhone/iPad), "tv" or
+  /// "windows".
+  static String get deviceKind {
+    if (Platform.isWindows) return 'windows';
+    if (TvDevice.isTv) return 'tv';
+    return 'phone';
   }
 
   /// An error the app caught and carried on from, worth knowing about
@@ -112,7 +133,7 @@ class CrashReports {
     event.serverName = null;
     event.tags = {
       ...?event.tags,
-      'device.kind': TvDevice.isTv ? 'tv' : 'other',
+      'device.kind': deviceKind,
     };
     return event;
   }

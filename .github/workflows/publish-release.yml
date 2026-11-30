@@ -22,6 +22,10 @@ name: Publish release
 #   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS,
 #   ANDROID_KEY_PASSWORD   the release signing key: every APK must be signed
 #                    with it, or it won't install over the one before it.
+#   SENTRY_AUTH_TOKEN  a Sentry organization token (popcorn-02): uploads each
+#                    build's debug-info files, so crashes in native code
+#                    (the player, the Windows window) read as function names.
+#                    Without it, that step is skipped; the release still goes out.
 on:
   push:
     branches: [main]
@@ -127,6 +131,16 @@ jobs:
             -PpopcornAbis=arm64-v8a,armeabi-v7a \
             --dart-define-from-file="$RUNNER_TEMP/google.json"
           cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/out/Popcorn-Android-TV.apk"
+      # Debug-info files of both builds' native libraries (the unstripped
+      # copies, before they went into the APKs), so a native crash on a phone
+      # or TV reads as function names in Sentry. Never holds up the release.
+      - name: Crash-reading files to Sentry
+        continue-on-error: true
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          if [ -z "$SENTRY_AUTH_TOKEN" ]; then echo "No SENTRY_AUTH_TOKEN secret: skipped."; exit 0; fi
+          npx --yes @sentry/cli@2 debug-files upload --org popcorn-02 --project popcorn build/app/intermediates/merged_native_libs/release
       - name: Check they're signed with the release key and built for the right devices
         run: |
           apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
@@ -174,6 +188,17 @@ jobs:
           [IO.File]::WriteAllText("$env:RUNNER_TEMP\google.json", $json)
       - name: Build
         run: flutter build windows --release --dart-define-from-file="$env:RUNNER_TEMP\google.json"
+      # The .pdb files the build writes beside the app and its plugins (see
+      # windows/CMakeLists.txt), plus the .exe/.dll files themselves, so a
+      # Windows crash reads as function names in Sentry. The installer leaves
+      # the .pdb files out. Never holds up the release.
+      - name: Crash-reading files to Sentry
+        continue-on-error: true
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          if (-not $env:SENTRY_AUTH_TOKEN) { Write-Host "No SENTRY_AUTH_TOKEN secret: skipped."; exit 0 }
+          npx --yes @sentry/cli@2 debug-files upload --org popcorn-02 --project popcorn build/windows/x64/runner/Release build/windows/x64/plugins
       - name: Inno Setup
         run: |
           $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ }

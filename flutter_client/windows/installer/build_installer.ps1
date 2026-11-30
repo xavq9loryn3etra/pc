@@ -34,6 +34,8 @@ try {
     New-Item -ItemType Directory -Force $stage | Out-Null
     Copy-Item -Recurse "$release\*" $stage
     Move-Item "$stage\flutter_client.exe" "$stage\Popcorn.exe"
+    # Debug-info files are for crash reports (uploaded to Sentry), not users.
+    Get-ChildItem $stage -Recurse -Include *.pdb, *.ilk | Remove-Item -Force
     foreach ($dll in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
         Copy-Item (Join-Path $env:SystemRoot "System32\$dll") $stage
     }

@@ -8,8 +8,14 @@
   "ios": {
     "min_required_version": "4.3.7"
   },
-  "latest_version": "4.7.2",
+  "latest_version": "4.7.3",
   "release_notes": [
+    {
+      "version": "4.7.3",
+      "notes": [
+        "A sharper Ask logo with a friendly little face, on the Ask page and its button."
+      ]
+    },
     {
       "version": "4.7.2",
       "notes": [
@@ -47,12 +53,6 @@
         "The Home slideshow is cleaner, with the title's logo a little lower.",
         "Moving between tabs is calmer: the background glow stays still.",
         "On Windows, the side panel is tidier and the Ask button shows the Ask logo."
-      ]
-    },
-    {
-      "version": "4.5.3",
-      "notes": [
-        "When something goes wrong, Popcorn sends a short crash report so it can be fixed. It never includes your Google account or keys."
       ]
     }
   ]

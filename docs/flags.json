@@ -8,8 +8,15 @@
   "ios": {
     "min_required_version": "4.3.7"
   },
-  "latest_version": "4.7.1",
+  "latest_version": "4.7.2",
   "release_notes": [
+    {
+      "version": "4.7.2",
+      "notes": [
+        "On a Mac, double-click the film (or press F) to watch it full screen, like on Windows. Double-clicking no longer skips ahead.",
+        "Behind-the-scenes improvements that help us find and fix problems faster."
+      ]
+    },
     {
       "version": "4.7.1",
       "notes": [
@@ -46,12 +53,6 @@
       "version": "4.5.3",
       "notes": [
         "When something goes wrong, Popcorn sends a short crash report so it can be fixed. It never includes your Google account or keys."
-      ]
-    },
-    {
-      "version": "4.5.2",
-      "notes": [
-        "Sinhala subtitles are in time straight away when the English ones already are."
       ]
     }
   ]

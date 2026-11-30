@@ -13,6 +13,9 @@ will notice. Keep each line short and free of technical words.
 - A new **middle or first** number (4.5.x → 4.6.0) is a big update: everyone
   older sees the full-screen update when they open the app.
 
+## 4.7.3
+- A sharper Ask logo with a friendly little face, on the Ask page and its button.
+
 ## 4.7.2
 - On a Mac, double-click the film (or press F) to watch it full screen, like on Windows. Double-clicking no longer skips ahead.
 - Behind-the-scenes improvements that help us find and fix problems faster.

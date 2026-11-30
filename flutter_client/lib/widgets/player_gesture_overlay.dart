@@ -32,6 +32,10 @@ class PlayerGestureOverlay extends StatefulWidget {
   /// seeking (on a computer, a double-click is for full screen).
   final VoidCallback? onDoubleClick;
 
+  /// Every double tap counts as a mouse double-click (the iPad app on a
+  /// Mac, which has no touchscreen, whatever the click reports itself as).
+  final bool doubleTapIsClick;
+
   /// Asked when a second tap lands close enough to the first to be a
   /// double tap: true if it's really a second press of a control drawn over
   /// the video (the player's buttons), which must not also seek.
@@ -56,6 +60,7 @@ class PlayerGestureOverlay extends StatefulWidget {
     this.onSwipeUp,
     this.onDoubleTapSeek,
     this.onDoubleClick,
+    this.doubleTapIsClick = false,
     this.suppressDoubleTap,
     this.onHoldStart,
     this.onHoldEnd,
@@ -376,7 +381,8 @@ class _PlayerGestureOverlayState extends State<PlayerGestureOverlay>
         if (widget.suppressDoubleTap?.call() ?? false) {
           // Two presses of a control, not a double tap on the video.
           _lastTapTime = null;
-        } else if (event.kind == PointerDeviceKind.mouse &&
+        } else if ((event.kind == PointerDeviceKind.mouse ||
+                widget.doubleTapIsClick) &&
             widget.onDoubleClick != null) {
           widget.onDoubleClick!();
         } else {

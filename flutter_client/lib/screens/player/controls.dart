@@ -101,7 +101,7 @@ extension _PlayerControls on _PlayerScreenState {
         player.pause();
       }
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-      await WindowFullScreen.exit();
+      await WindowFullScreen.exitForVideo();
       if (_PlayerScreenState._canTurn && mounted) {
         await SystemChrome.setPreferredOrientations(
             [DeviceOrientation.portraitUp]);

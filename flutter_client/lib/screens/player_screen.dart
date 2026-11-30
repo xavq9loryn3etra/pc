@@ -785,8 +785,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     // Landscape follows in didChangeDependencies, once it has faded in.
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     // On Windows, the window goes full screen instead (F11, Esc or a
-    // double-click to change it; back as it was on close).
-    WindowFullScreen.enter();
+    // double-click to change it; back as it was on close). A Mac's goes
+    // full screen only when asked (see WindowFullScreen).
+    WindowFullScreen.enterForVideo();
     HardwareKeyboard.instance.addHandler(_onHardwareKey);
 
     // Episode drawer slide up/down — starts "dismissed" (off the bottom of
@@ -1019,8 +1020,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
     // The window's full screen is this player's alone (the web player
     // doesn't use it), so it ends here even when handing over to that.
-    // Does nothing off Windows, or when it's already off.
-    WindowFullScreen.exit();
+    // Does nothing off Windows and Mac, when it's already off, or on a Mac
+    // whose full screen the player didn't turn on.
+    WindowFullScreen.exitForVideo();
 
     // 2. Save final history position — unless that's been done already
     // (_progressFinal), and the position since is stop()'s 0.
@@ -1310,6 +1312,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                                   _skipBackward();
                                 }
                               },
+                        doubleTapIsClick: WindowFullScreen.isMac,
                         onDoubleClick: WindowFullScreen.supported
                             ? () {
                                 // The double-click's first click already scheduled

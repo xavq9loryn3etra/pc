@@ -4,11 +4,17 @@ import 'dart:ui' as ui show Size;
 
 import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart' show ValueNotifier, kIsWeb;
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:window_manager/window_manager.dart';
 
 /// Full screen for the Windows app's window: what the player turns on as a
 /// video opens and off as it closes, as a phone hides its bars and turns
-/// sideways. Elsewhere every call does nothing.
+/// sideways. The iPad app on a Mac has it too, but only when asked for
+/// (double-click, F, the player's button): there full screen moves the
+/// window to a Space of its own, so a film doesn't open in it by itself;
+/// closing the player leaves it only if the player turned it on
+/// (owner, 30 Nov 2026; native side in ios/Runner/AppDelegate.swift).
+/// Elsewhere every call does nothing.
 ///
 /// Uses Win32 User32 calls directly rather than `windowManager.setFullScreen`,
 /// because `window_manager` 0.5.1's `SetFullScreen(true)` skips
@@ -19,7 +25,22 @@ import 'package:window_manager/window_manager.dart';
 class WindowFullScreen {
   WindowFullScreen._();
 
-  static final bool supported = !kIsWeb && Platform.isWindows;
+  static final bool _windows = !kIsWeb && Platform.isWindows;
+  static bool _mac = false;
+
+  /// Whether this device has a window to make full screen (known after
+  /// [init]).
+  static bool get supported => _windows || _mac;
+
+  /// The iPad app on a Mac: no touchscreen, so a double tap is a mouse
+  /// double-click (full screen), never "skip 10 seconds".
+  static bool get isMac => _mac;
+
+  static const _macChannel = MethodChannel('popcorn/window');
+
+  /// On a Mac: full screen turned on from the player, so leaving the
+  /// player turns it off again (not if the window was full screen before).
+  static bool _macOnFromPlayer = false;
 
   /// Reactive full-screen state so player controls can update their icon
   /// whether full screen is toggled by button, double-click, F11, or Esc.
@@ -44,7 +65,25 @@ class WindowFullScreen {
 
   /// Called once at startup, before the window is used.
   static Future<void> init() async {
-    if (!supported) return;
+    if (!kIsWeb && Platform.isIOS) {
+      try {
+        _mac = await _macChannel.invokeMethod<bool>('isMac') ?? false;
+      } catch (_) {}
+      if (!_mac) return;
+      // The window's own green button and ⌃⌘F change it too.
+      _macChannel.setMethodCallHandler((call) async {
+        if (call.method == 'fullScreenChanged') {
+          state.value = call.arguments == true;
+          if (!state.value) _macOnFromPlayer = false;
+        }
+      });
+      try {
+        state.value =
+            await _macChannel.invokeMethod<bool>('isFullScreen') ?? false;
+      } catch (_) {}
+      return;
+    }
+    if (!_windows) return;
     await windowManager.ensureInitialized();
     _hwnd = await windowManager.getId();
     try {
@@ -53,7 +92,8 @@ class WindowFullScreen {
   }
 
   static Future<void> set(bool on) async {
-    if (!supported || on == state.value) return;
+    if (_mac) return _setMac(on);
+    if (!_windows || on == state.value) return;
     if (_hwnd == 0) {
       try {
         _hwnd = await windowManager.getId();
@@ -95,6 +135,31 @@ class WindowFullScreen {
   static Future<void> enter() => set(true);
   static Future<void> exit() => set(false);
   static Future<void> toggle() => set(!state.value);
+
+  /// As a video opens: full screen on Windows; a Mac stays as it is.
+  static Future<void> enterForVideo() => _windows ? enter() : Future.value();
+
+  /// As the player closes: back out of full screen, on a Mac only if the
+  /// player turned it on.
+  static Future<void> exitForVideo() {
+    if (_mac && !_macOnFromPlayer) return Future.value();
+    return exit();
+  }
+
+  static Future<void> _setMac(bool on) async {
+    final was = state.value;
+    // Ahead of the window's animation, so the button changes at once; the
+    // window's own report (fullScreenChanged) settles it.
+    state.value = on;
+    _macOnFromPlayer = on;
+    try {
+      final done =
+          await _macChannel.invokeMethod<bool>('setFullScreen', on) ?? false;
+      if (!done) state.value = was;
+    } catch (_) {
+      state.value = was;
+    }
+  }
 
   static const int _gwlStyle = -16;
   static const int _wsOverlappedWindow = 0x00CF0000;

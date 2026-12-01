@@ -353,6 +353,10 @@ jobs:
           if git rev-parse -q --verify "refs/tags/v$VERSION" > /dev/null; then
             echo "v$VERSION is tagged already."
           else
+            # The checkout here may be a newer main (a push during the
+            # release): fetch the release's own commit before tagging it
+            # (4.7.4 failed with "nonexistent object").
+            git fetch -q --depth=1 origin "$GITHUB_SHA"
             git tag "v$VERSION" "$GITHUB_SHA"
             git push -q origin "v$VERSION"
             echo "Tagged v$VERSION: Codemagic builds it for TestFlight."

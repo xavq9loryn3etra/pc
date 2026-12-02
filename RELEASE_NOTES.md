@@ -13,6 +13,9 @@ will notice. Keep each line short and free of technical words.
 - A new **middle or first** number (4.5.x → 4.6.0) is a big update: everyone
   older sees the full-screen update when they open the app.
 
+## 4.8.1
+- In Search and Ask, a tap on the page or a swipe up or down puts the keyboard away, so the buttons at the bottom show again.
+
 ## 4.8.0
 - Ask has four fresh suggestions every day, made with your Gemini key and the same on all your devices.
 - In Ask, your question moves to the top while the answer is on its way.

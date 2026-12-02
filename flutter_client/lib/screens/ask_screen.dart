@@ -21,6 +21,7 @@ import '../widgets/ask_orb.dart';
 import '../widgets/floating_bottom_nav_bar.dart';
 import '../widgets/glass_blur.dart';
 import '../widgets/glass_text_bar.dart';
+import '../widgets/keyboard_away.dart';
 import '../services/app_mode_service.dart';
 import '../widgets/movie_poster.dart';
 import '../widgets/screen_scaffold.dart';
@@ -635,108 +636,113 @@ class _AskScreenState extends State<AskScreen> {
         },
         child: NotificationListener<ScrollNotification>(
           onNotification: _onListScroll,
-          child: CustomScrollView(
-            controller: _scroll,
-            // No stretch at the ends, which read as a bump: the list just
-            // stops, as in ChatGPT.
-            scrollBehavior:
-                ScrollConfiguration.of(context).copyWith(overscroll: false),
-            // Scrolling leaves the keyboard open, so earlier answers can be
-            // looked back over while typing.
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
-            slivers: [
-              SliverToBoxAdapter(child: SizedBox(height: _top)),
-              // On a TV, at the foot of the screen, the other way up (the
-              // field's at the top there).
-              if (_turns.isEmpty && _fieldOnTop)
-                SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(side, 0, side, bottom),
-                    child: Align(
-                      alignment: Alignment.bottomLeft,
+          child: KeyboardAway(
+            focusNode: _focus,
+            child: CustomScrollView(
+              controller: _scroll,
+              // No stretch at the ends, which read as a bump: the list just
+              // stops, as in ChatGPT.
+              scrollBehavior:
+                  ScrollConfiguration.of(context).copyWith(overscroll: false),
+              // On phones a drag puts the keyboard away (KeyboardAway, round
+              // this list), so the tab buttons show again (owner, 2 Dec 2026:
+              // an iPhone has no Back button to close it).
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
+              slivers: [
+                SliverToBoxAdapter(child: SizedBox(height: _top)),
+                // On a TV, at the foot of the screen, the other way up (the
+                // field's at the top there).
+                if (_turns.isEmpty && _fieldOnTop)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(side, 0, side, bottom),
+                      child: Align(
+                        alignment: Alignment.bottomLeft,
+                        child: KeyedSubtree(
+                          key: ValueKey(_presented),
+                          child: _intro(upsideDown: true),
+                        ),
+                      ),
+                    ),
+                  )
+                else if (_turns.isEmpty)
+                  SliverPadding(
+                    padding: EdgeInsets.symmetric(horizontal: side),
+                    // Anew on Ask's entrance, so it rises in then.
+                    sliver: SliverToBoxAdapter(
                       child: KeyedSubtree(
                         key: ValueKey(_presented),
-                        child: _intro(upsideDown: true),
+                        child: _intro(),
                       ),
                     ),
                   ),
-                )
-              else if (_turns.isEmpty)
-                SliverPadding(
-                  padding: EdgeInsets.symmetric(horizontal: side),
-                  // Anew on Ask's entrance, so it rises in then.
-                  sliver: SliverToBoxAdapter(
-                    child: KeyedSubtree(
-                      key: ValueKey(_presented),
-                      child: _intro(),
-                    ),
-                  ),
-                ),
-              for (final turn in _turns) ...[
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(side, _bubbleGap, side, 14),
-                  sliver:
-                      SliverToBoxAdapter(child: _Appear(child: _bubble(turn))),
-                ),
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(side, 0, side, 16),
-                  sliver: SliverToBoxAdapter(
-                    // Anew when the answer replaces "Finding picks…".
-                    child: _Appear(
-                      key: ValueKey(turn.waiting),
-                      child: _reply(turn),
-                    ),
-                  ),
-                ),
-                if (turn.answer?.titles.isNotEmpty ?? false)
+                for (final turn in _turns) ...[
                   SliverPadding(
-                    padding: EdgeInsets.fromLTRB(side, 0, side, 28),
-                    sliver: SliverGrid.builder(
-                      gridDelegate: grid,
-                      itemCount: turn.answer!.titles.length,
-                      itemBuilder: (context, i) {
-                        final movie = turn.answer!.titles[i];
-                        // One after another, after the line about them.
-                        return _Appear(
-                          animate: turn.entering,
-                          delay: turn.revealTime +
-                              Duration(milliseconds: 80 + 50 * i),
-                          child: MoviePoster(
-                            movie: movie,
-                            showTitle: true,
-                            width: double.infinity,
-                            height: double.infinity,
-                            onTap: () => _open(movie),
-                          ),
-                        );
-                      },
+                    padding: EdgeInsets.fromLTRB(side, _bubbleGap, side, 14),
+                    sliver: SliverToBoxAdapter(
+                        child: _Appear(child: _bubble(turn))),
+                  ),
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(side, 0, side, 16),
+                    sliver: SliverToBoxAdapter(
+                      // Anew when the answer replaces "Finding picks…".
+                      child: _Appear(
+                        key: ValueKey(turn.waiting),
+                        child: _reply(turn),
+                      ),
                     ),
                   ),
+                  if (turn.answer?.titles.isNotEmpty ?? false)
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(side, 0, side, 28),
+                      sliver: SliverGrid.builder(
+                        gridDelegate: grid,
+                        itemCount: turn.answer!.titles.length,
+                        itemBuilder: (context, i) {
+                          final movie = turn.answer!.titles[i];
+                          // One after another, after the line about them.
+                          return _Appear(
+                            animate: turn.entering,
+                            delay: turn.revealTime +
+                                Duration(milliseconds: 80 + 50 * i),
+                            child: MoviePoster(
+                              movie: movie,
+                              showTitle: true,
+                              width: double.infinity,
+                              height: double.infinity,
+                              onTap: () => _open(movie),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                ],
+                // Under the latest answer, once it's in.
+                // Not under "couldn't reach the AI" and the like.
+                if (_turns.isNotEmpty &&
+                    _turns.last.answer != null &&
+                    _turns.last.error == null)
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(side, 0, side, 8),
+                    sliver: SliverToBoxAdapter(
+                      child: _Appear(
+                        key: ValueKey(_turns.length),
+                        animate: _turns.last.entering,
+                        delay: _turns.last.revealTime +
+                            Duration(
+                                milliseconds: 200 +
+                                    50 *
+                                        (_turns.last.answer?.titles.length ??
+                                            0)),
+                        child: _disclaimer(),
+                      ),
+                    ),
+                  ),
+                if (!(_turns.isEmpty && _fieldOnTop))
+                  SliverToBoxAdapter(child: SizedBox(height: bottom + _room)),
               ],
-              // Under the latest answer, once it's in.
-              // Not under "couldn't reach the AI" and the like.
-              if (_turns.isNotEmpty &&
-                  _turns.last.answer != null &&
-                  _turns.last.error == null)
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(side, 0, side, 8),
-                  sliver: SliverToBoxAdapter(
-                    child: _Appear(
-                      key: ValueKey(_turns.length),
-                      animate: _turns.last.entering,
-                      delay: _turns.last.revealTime +
-                          Duration(
-                              milliseconds: 200 +
-                                  50 *
-                                      (_turns.last.answer?.titles.length ?? 0)),
-                      child: _disclaimer(),
-                    ),
-                  ),
-                ),
-              if (!(_turns.isEmpty && _fieldOnTop))
-                SliverToBoxAdapter(child: SizedBox(height: bottom + _room)),
-            ],
+            ),
           ),
         ),
       ),

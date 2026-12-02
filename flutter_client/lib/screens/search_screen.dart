@@ -8,6 +8,7 @@ import '../services/tmdb_service.dart';
 import '../widgets/smooth_scroll_controller.dart';
 
 import 'details_screen.dart';
+import '../widgets/keyboard_away.dart';
 import '../widgets/movie_poster.dart';
 import '../widgets/screen_scaffold.dart';
 import '../widgets/screen_shade.dart';
@@ -252,8 +253,12 @@ class _SearchScreenState extends State<SearchScreen> {
               children: [
                 Positioned.fill(
                   key: const ValueKey('body'),
-                  child: _buildBody(context, isDesktop,
-                      padding.copyWith(bottom: contentBottom)),
+                  // A tap or a drag puts the keyboard away (phones).
+                  child: KeyboardAway(
+                    focusNode: _searchFocusNode,
+                    child: _buildBody(context, isDesktop,
+                        padding.copyWith(bottom: contentBottom)),
+                  ),
                 ),
                 if (recents)
                   Positioned(
@@ -634,16 +639,16 @@ class _SearchScreenState extends State<SearchScreen> {
                         // inside the pill, never the pill itself.
                         if (!TvDevice.isTv)
                           SizedBox.square(
-                          dimension: 28,
-                          child: IconButton(
-                            padding: EdgeInsets.zero,
-                            tooltip: 'Remove',
-                            icon: const Icon(Icons.close_rounded,
-                                color: Colors.white54, size: 16),
-                            onPressed: () =>
-                                SearchHistoryService().remove(query),
+                            dimension: 28,
+                            child: IconButton(
+                              padding: EdgeInsets.zero,
+                              tooltip: 'Remove',
+                              icon: const Icon(Icons.close_rounded,
+                                  color: Colors.white54, size: 16),
+                              onPressed: () =>
+                                  SearchHistoryService().remove(query),
+                            ),
                           ),
-                        ),
                       ],
                     ),
                   ),

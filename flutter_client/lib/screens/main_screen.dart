@@ -45,6 +45,13 @@ class _MainScreenState extends State<MainScreen> {
       }
     }
 
+    // A phone or tablet on another tab: Back goes to Home first, as in most
+    // apps (owner, 2 Dec 2026); from Home, a second press leaves.
+    if (tabs.currentTab.value != BottomNavTab.home) {
+      tabs.currentTab.value = BottomNavTab.home;
+      return;
+    }
+
     final now = DateTime.now();
     if (_lastBackPress != null &&
         now.difference(_lastBackPress!) < _kExitPressWindow) {

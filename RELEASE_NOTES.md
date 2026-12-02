@@ -21,6 +21,7 @@ will notice. Keep each line short and free of technical words.
 - The notes on the update page scroll smoothly from top to bottom.
 - The update page opens more smoothly, and its posters stand straight.
 - When sync needs you (for example to sign in again), the Settings button shows a small red dot and the Sync row says Error.
+- On phones, the back button takes you to Home first, then a second press leaves the app.
 
 ## 4.7.5
 - Updates download more reliably: if the download gets stuck, it carries on from where it stopped instead of failing.

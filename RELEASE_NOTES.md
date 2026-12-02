@@ -19,6 +19,8 @@ will notice. Keep each line short and free of technical words.
 - The note under each Ask answer now shows the Ask logo.
 - The film's logo on the start screen is bigger on large screens.
 - The notes on the update page scroll smoothly from top to bottom.
+- The update page opens more smoothly, and its posters stand straight.
+- When sync needs you (for example to sign in again), the Settings button shows a small red dot and the Sync row says Error.
 
 ## 4.7.5
 - Updates download more reliably: if the download gets stuck, it carries on from where it stopped instead of failing.

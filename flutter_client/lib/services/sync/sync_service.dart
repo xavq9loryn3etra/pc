@@ -20,6 +20,18 @@ import 'sync_snapshots.dart';
 /// [SyncService.turnOn]): how many titles in My List and Continue Watching.
 typedef OnlyHere = ({int list, int history});
 
+/// Whether sync needs the viewer to do something: sign in again, make room
+/// in their Drive, update this app, or answer the question on the Sync
+/// page. Not a dropped connection or a hiccup, tried again by itself.
+/// Shown as "Error" on Settings' Sync row and a pulsing red dot on the
+/// Settings button (owner, 2 Dec 2026), never as red words.
+bool syncNeedsYou(SyncStatus s) =>
+    s.on &&
+    (s.asking != null ||
+        s.problem == SyncProblem.signInAgain ||
+        s.problem == SyncProblem.driveFull ||
+        s.problem == SyncProblem.needsUpdate);
+
 /// What Settings shows about sync.
 @immutable
 class SyncStatus {

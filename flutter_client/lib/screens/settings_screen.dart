@@ -295,11 +295,21 @@ class _SyncRow extends StatelessWidget {
         icon: Icons.sync_rounded,
         title: 'Sync',
         onTap: () => openSettingsPage(context, const SyncSettingsScreen()),
-        trailing: SettingsChevron(
-          // Never red (owner, 2 Dec 2026): what needs doing is said on
-          // the Sync page.
-          value: s.on ? (s.asking != null ? 'Waiting' : 'On') : 'Off',
-        ),
+        // Something to do there: a red error mark and "Error" (or
+        // "Waiting", for its question), the words never red (owner,
+        // 2 Dec 2026); the Sync page says what to do.
+        trailing: syncNeedsYou(s)
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.error_rounded,
+                      color: Color(0xFFFF453A), size: 18),
+                  const SizedBox(width: 6),
+                  SettingsChevron(
+                      value: s.asking != null ? 'Waiting' : 'Error'),
+                ],
+              )
+            : SettingsChevron(value: s.on ? 'On' : 'Off'),
       ),
     );
   }

@@ -11,6 +11,7 @@ import '../enums/app_mode.dart';
 import '../services/app_mode_service.dart';
 import '../services/app_update_service.dart';
 import '../services/movie_tab_service.dart';
+import '../services/sync/sync_service.dart';
 import '../services/tv_device.dart';
 import 'app_icon.dart';
 
@@ -84,7 +85,8 @@ List<Rect> _pillSlots(BuildContext context, List<BottomNavTab> tabs) {
   final widths = [
     for (final tab in tabs)
       () {
-        if (tab == BottomNavTab.ai) return 15 + _kAskLogoWidth.ceilToDouble() + 18;
+        if (tab == BottomNavTab.ai)
+          return 15 + _kAskLogoWidth.ceilToDouble() + 18;
         final text = TextPainter(
           text: TextSpan(text: _pillLabel(tab), style: style),
           textDirection: TextDirection.ltr,
@@ -481,9 +483,10 @@ class _FloatingBottomNavBarState extends State<FloatingBottomNavBar>
               // their own tint and border on top of it.
               Positioned.fill(
                 child: IgnorePointer(
-                  child: ValueListenableBuilder<bool>(
-                    valueListenable: AppUpdateService().showDot,
-                    builder: (context, bumped, glass) {
+                  child: ValueListenableBuilder<({bool show, bool alert})>(
+                    valueListenable: _SettingsBump.instance,
+                    builder: (context, bump0, glass) {
+                      final bumped = bump0.show;
                       final settings = tabs.indexOf(BottomNavTab.settings);
                       // Settings' update bump, once it's in: frosted too.
                       Path? bump;
@@ -491,8 +494,8 @@ class _FloatingBottomNavBarState extends State<FloatingBottomNavBar>
                           !plain &&
                           settings >= 0 &&
                           entrance[settings] >= 1) {
-                        final (centre, r) = _cornerOf(rects[settings],
-                            circle: pills == null);
+                        final (centre, r) =
+                            _cornerOf(rects[settings], circle: pills == null);
                         bump = _swellAt(centre, r, 1);
                       }
                       return ClipPath(
@@ -543,13 +546,32 @@ class _FloatingBottomNavBarState extends State<FloatingBottomNavBar>
   }
 }
 
-/// The Settings button with its update bump: while a small update is
-/// waiting that hasn't been installed (AppUpdateService.showDot), the
-/// button's own outline swells out a little at its top right — one shape,
-/// one edge, the button's glass — with a dot in the mode's colour in the
-/// swell. It grows out when an update comes and back in once it's
-/// installed. (A dot stuck on, and then a bump laid over the button, left
-/// two edges crossing: owner, 24 Nov 2026.)
+/// What Settings' bump shows: a small update waiting
+/// (AppUpdateService.showDot), and whether sync needs the viewer
+/// ([syncNeedsYou]); then its dot is red and pulses (owner, 2 Dec 2026).
+class _SettingsBump extends ValueNotifier<({bool show, bool alert})> {
+  _SettingsBump._() : super((show: false, alert: false)) {
+    AppUpdateService().showDot.addListener(_update);
+    SyncService().status.addListener(_update);
+    _update();
+  }
+
+  static final instance = _SettingsBump._();
+
+  void _update() {
+    final alert = syncNeedsYou(SyncService().status.value);
+    value = (show: alert || AppUpdateService().showDot.value, alert: alert);
+  }
+}
+
+/// The Settings button with its bump: while a small update is waiting
+/// that hasn't been installed (AppUpdateService.showDot), or sync needs
+/// the viewer (then the dot is red and pulses), the button's own outline
+/// swells out a little at its top right (one shape, one edge, the
+/// button's glass) with a dot in the swell (the mode's colour for an
+/// update). It grows out when one comes and back in once it's dealt
+/// with. (A dot stuck on, and then a bump laid over the button, left two
+/// edges crossing: owner, 24 Nov 2026.)
 class _WithUpdateBump extends StatelessWidget {
   /// The button, given how far its bump is out (0 none, 1 all).
   final Widget Function(double bump) builder;
@@ -561,36 +583,82 @@ class _WithUpdateBump extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<bool>(
-      valueListenable: AppUpdateService().showDot,
-      builder: (context, show, _) => Stack(
+    return ValueListenableBuilder<({bool show, bool alert})>(
+      valueListenable: _SettingsBump.instance,
+      builder: (context, bump, _) => Stack(
         clipBehavior: Clip.none,
         fit: StackFit.expand,
         children: [
           // Its Material grows the shape (see _BumpedBorder's lerp).
-          builder(show ? 1 : 0),
+          builder(bump.show ? 1 : 0),
           IgnorePointer(
             child: TweenAnimationBuilder<double>(
-              tween: Tween(end: show ? 1 : 0),
+              tween: Tween(end: bump.show ? 1 : 0),
               // As the Material's own shape change.
               duration: kThemeChangeDuration,
               curve: Curves.fastOutSlowIn,
               builder: (context, grow, _) => grow <= 0.02
                   ? const SizedBox.shrink()
-                  : ValueListenableBuilder<AppMode>(
-                      valueListenable: AppModeService().currentMode,
-                      builder: (context, mode, _) => CustomPaint(
-                        painter: _UpdateDotPainter(
-                          circle: circle,
-                          grow: grow,
-                          colour: mode.accentColor,
+                  : bump.alert
+                      ? _PulsingAlertDot(circle: circle, grow: grow)
+                      : ValueListenableBuilder<AppMode>(
+                          valueListenable: AppModeService().currentMode,
+                          builder: (context, mode, _) => CustomPaint(
+                            painter: _UpdateDotPainter(
+                              circle: circle,
+                              grow: grow,
+                              colour: mode.accentColor,
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The bump's dot when sync needs the viewer: red, gently pulsing.
+class _PulsingAlertDot extends StatefulWidget {
+  final bool circle;
+  final double grow;
+
+  const _PulsingAlertDot({required this.circle, required this.grow});
+
+  @override
+  State<_PulsingAlertDot> createState() => _PulsingAlertDotState();
+}
+
+class _PulsingAlertDotState extends State<_PulsingAlertDot>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _pulse,
+      builder: (context, _) {
+        final t = Curves.easeInOut.transform(_pulse.value);
+        return CustomPaint(
+          painter: _UpdateDotPainter(
+            circle: widget.circle,
+            grow: widget.grow,
+            colour: Color.lerp(
+                const Color(0xFFFF453A), const Color(0x99FF453A), t)!,
+            pulse: 1 + 0.4 * t,
+          ),
+        );
+      },
     );
   }
 }
@@ -689,8 +757,8 @@ class _BumpedBorder extends OutlinedBorder {
     if (circle) {
       base.addOval(rect);
     } else {
-      base.addRRect(
-          RRect.fromRectAndRadius(rect, Radius.circular(rect.shortestSide / 2)));
+      base.addRRect(RRect.fromRectAndRadius(
+          rect, Radius.circular(rect.shortestSide / 2)));
     }
     if (bump <= 0.01) return base;
     final (centre, r) = _cornerOf(rect, circle: circle);
@@ -705,8 +773,7 @@ class _BumpedBorder extends OutlinedBorder {
       _shape(rect.deflate(side.strokeInset));
 
   @override
-  Path getOuterPath(Rect rect, {TextDirection? textDirection}) =>
-      _shape(rect);
+  Path getOuterPath(Rect rect, {TextDirection? textDirection}) => _shape(rect);
 
   @override
   void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) {
@@ -764,10 +831,14 @@ class _UpdateDotPainter extends CustomPainter {
   final double grow;
   final Color colour;
 
+  /// The dot's size against its usual (the alert's pulse).
+  final double pulse;
+
   const _UpdateDotPainter({
     required this.circle,
     required this.grow,
     required this.colour,
+    this.pulse = 1,
   });
 
   /// Crisp, with no glow, and well inside the bead: a glow round it
@@ -780,14 +851,17 @@ class _UpdateDotPainter extends CustomPainter {
     final (centre, r) = _cornerOf(Offset.zero & size, circle: circle);
     // In the bead's middle.
     final d = _beadDistance(r, grow);
-    final dot = centre +
-        Offset(math.cos(_kSwellAngle), math.sin(_kSwellAngle)) * d;
-    canvas.drawCircle(dot, _radius * grow, Paint()..color = colour);
+    final dot =
+        centre + Offset(math.cos(_kSwellAngle), math.sin(_kSwellAngle)) * d;
+    canvas.drawCircle(dot, _radius * pulse * grow, Paint()..color = colour);
   }
 
   @override
   bool shouldRepaint(_UpdateDotPainter old) =>
-      old.grow != grow || old.colour != colour || old.circle != circle;
+      old.grow != grow ||
+      old.colour != colour ||
+      old.circle != circle ||
+      old.pulse != pulse;
 }
 
 class _NavPill extends StatelessWidget {

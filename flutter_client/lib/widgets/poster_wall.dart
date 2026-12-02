@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/app_mode_service.dart';
 
-/// The tilted, endlessly scrolling wall of movie and anime artwork (book /
+/// The straight (owner, 2 Dec 2026: no tilt), endlessly scrolling wall of movie and anime artwork (book /
 /// album too, when those modes are on)
 /// behind the welcome screen and the app-wide status screens (update,
 /// maintenance, offline). Uses bundled assets, so it renders instantly and
@@ -127,11 +127,10 @@ class PosterWall extends StatelessWidget {
       // [focus]; the wall needs that many more rows above or below.
       // With movies and anime, the middle (movie) row half a row above it,
       // the anime row below it half a row under.
-      final shift = (focus - 0.5) * height -
-          (twoKinds ? rowExtent * scale / 2 : 0);
+      final shift =
+          (focus - 0.5) * height - (twoKinds ? rowExtent * scale / 2 : 0);
       // Rows average (155 + 135 + 155) / 3 tall, plus their gap; a couple
-      // more than fit, as the tilt pulls the corners in. An odd count, so
-      // there's a middle row.
+      // more than fit. An odd count, so there's a middle row.
       final averageRow = (445 / 3 + 8) * scale;
       var rows = ((height + 2 * shift.abs()) / averageRow).ceil() + 2;
       rows = rows.clamp(_minRows, 60);
@@ -158,21 +157,14 @@ class PosterWall extends StatelessWidget {
             alignment: Alignment.center,
             child: Transform.translate(
               offset: Offset(0, offset),
-              child: Transform(
-                alignment: Alignment.center,
-                transform: Matrix4.identity()
-                  ..setEntry(3, 2, 0.001)
-                  ..rotateX(0.15)
-                  ..rotateZ(-0.05),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: List.generate(rows, (i) {
-                    return Padding(
-                      padding: EdgeInsets.symmetric(vertical: 4 * scale),
-                      child: _buildRow(i, _kindOf(i, middle)),
-                    );
-                  }),
-                ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: List.generate(rows, (i) {
+                  return Padding(
+                    padding: EdgeInsets.symmetric(vertical: 4 * scale),
+                    child: _buildRow(i, _kindOf(i, middle)),
+                  );
+                }),
               ),
             ),
           ),
@@ -216,11 +208,40 @@ class _ScrollingRowState extends State<_ScrollingRow>
     _controller = AnimationController(
       vsync: this,
       duration: Duration(milliseconds: durationMs),
-    )..repeat(reverse: false);
+    );
+  }
+
+  // The page's slide-in, if it's still coming in.
+  Animation<double>? _routeAnimation;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_controller.isAnimating) return;
+    // Still for as long as its page slides in, then moving: moving all
+    // the way in, it stuttered the small update's page opening on the S25
+    // (owner, 2 Dec 2026). Already in (Settings' card, the start screen):
+    // moving at once.
+    final animation = ModalRoute.of(context)?.animation;
+    _routeAnimation?.removeStatusListener(_onRoute);
+    if (animation == null || animation.isCompleted) {
+      _routeAnimation = null;
+      _controller.repeat();
+    } else {
+      _routeAnimation = animation..addStatusListener(_onRoute);
+    }
+  }
+
+  void _onRoute(AnimationStatus status) {
+    if (status != AnimationStatus.completed || !mounted) return;
+    _routeAnimation?.removeStatusListener(_onRoute);
+    _routeAnimation = null;
+    if (!_controller.isAnimating) _controller.repeat();
   }
 
   @override
   void dispose() {
+    _routeAnimation?.removeStatusListener(_onRoute);
     _controller.dispose();
     super.dispose();
   }

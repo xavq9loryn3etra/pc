@@ -1,5 +1,5 @@
 {
-  "min_required_version": "4.7.0",
+  "min_required_version": "4.8.0",
   "update_url": "https://popcorn-organization.github.io/popcorn/",
   "update_required_message": "A new version of Popcorn is available. Update now to keep watching.",
   "maintenance_mode_enabled": false,
@@ -8,8 +8,21 @@
   "ios": {
     "min_required_version": "4.3.7"
   },
-  "latest_version": "4.7.5",
+  "latest_version": "4.8.0",
   "release_notes": [
+    {
+      "version": "4.8.0",
+      "notes": [
+        "Ask has four fresh suggestions every day, made with your Gemini key and the same on all your devices.",
+        "In Ask, your question moves to the top while the answer is on its way.",
+        "The note under each Ask answer now shows the Ask logo.",
+        "The film's logo on the start screen is bigger on large screens.",
+        "The notes on the update page scroll smoothly from top to bottom.",
+        "The update page opens more smoothly, and its posters stand straight.",
+        "When sync needs you (for example to sign in again), the Settings button shows a small red dot and the Sync row says Error.",
+        "On phones, the back button takes you to Home first, then a second press leaves the app."
+      ]
+    },
     {
       "version": "4.7.5",
       "notes": [
@@ -36,13 +49,6 @@
       "notes": [
         "On a Mac, double-click the film (or press F) to watch it full screen, like on Windows. Double-clicking no longer skips ahead.",
         "Behind-the-scenes improvements that help us find and fix problems faster."
-      ]
-    },
-    {
-      "version": "4.7.1",
-      "notes": [
-        "The keyboard no longer pops up over the film when you play something you found in Search.",
-        "Messages at the bottom of the screen now sit just above the buttons, instead of floating too high."
       ]
     }
   ]

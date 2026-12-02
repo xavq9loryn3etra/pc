@@ -33,6 +33,7 @@ import '../services/torrent/torrent_download_registry.dart';
 import '../services/torrent/torrent_storage_service.dart';
 import '../services/torrent/trim_point.dart';
 import '../services/tmdb_service.dart';
+import '../services/display_rate.dart';
 import '../services/tv_device.dart';
 import '../services/visual_effects_service.dart';
 import '../services/landscape_side.dart';
@@ -334,9 +335,25 @@ class _PlayerScreenState extends State<PlayerScreen>
   SubtitleTrackData? _lineRef;
   final Map<String, SubtitleLineMatch?> _lineMatches = {};
   // Downloaded copies timed by the video's own subtitles in their language
-  // (see _onBuiltInLine): the surest timing there is, which no other way
-  // (other languages' subtitles, listening) overrides.
+  // (see _onBuiltInLine): surer than other languages' subtitles, though
+  // listening may still move them (built-in subtitles can be wrong).
   final Set<String> _lineTimed = {};
+  // The video's own subtitles, checked against its sound too (see
+  // _checkBuiltIn): per track, its lines noted as they're shown (their
+  // times in the track) and the stream they come by; the listens' answers;
+  // the stretches heard;
+  // when to listen next (watching); ones found out of time (no longer a
+  // reference for downloaded copies); the one the viewer asked to check
+  // (its sync button turning) and the listens made before they did.
+  final Map<String, List<SubtitleCue>> _builtInLines = {};
+  StreamSubscription<List<String>>? _builtInShown;
+  final Map<String, SubtitleTimingEvidence> _builtInSeen = {};
+  final List<({double start, double end})> _builtInHeard = [];
+  Duration _builtInNextCheck = Duration.zero;
+  final Set<String> _builtInOff = {};
+  int _builtInListens = 0;
+  String? _builtInResync;
+  int _builtInResyncFrom = 0;
   String _lastRefLine = '';
   StreamSubscription<List<String>>? _refLines;
   // What listening found for each subtitle (two separate stretches
@@ -719,9 +736,10 @@ class _PlayerScreenState extends State<PlayerScreen>
   // while the timing's unknown; after how many listens with no copy
   // fitting the panel says so, and how often it listens on after that;
   // how many copies of a language are tested; how many listens' sound is
-  // kept.
+  // kept. (The gap was 20 s; with stretches already downloaded ahead to
+  // listen to, it only held the second listen back.)
   static const _listenLength = Duration(seconds: 120);
-  static const _listenGap = Duration(seconds: 20);
+  static const _listenGap = Duration(seconds: 5);
   static const _noFitAfter = 3;
   static const _noFitGap = Duration(minutes: 3);
   static const _copiesTested = 8;
@@ -996,6 +1014,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     _discardRetimedFiles();
     _stopSinhala();
     WakelockPlus.disable();
+    // A TV's own screen mode again (see DisplayRate).
+    DisplayRate.restore();
     _rootFocus.dispose();
     _playButtonFocus.dispose();
     _seekBarFocus.dispose();
@@ -1049,9 +1069,10 @@ class _PlayerScreenState extends State<PlayerScreen>
             'off Continue Watching');
         final history = SavedMoviesService();
         // The show as history keeps it (with its anime mark), before it goes.
-        final show =
-            history.getMovieFromHistory(widget.movie.id, type: widget.movie.type);
-        await history.removeFromHistory(widget.movie.id, type: widget.movie.type);
+        final show = history.getMovieFromHistory(widget.movie.id,
+            type: widget.movie.type);
+        await history.removeFromHistory(widget.movie.id,
+            type: widget.movie.type);
         if (widget.movie.type == 'tv' && finishedEpisode != null) {
           await NewEpisodeWatch().remember(show ?? widget.movie,
               season: finishedSeason, episode: finishedEpisode);
@@ -1166,6 +1187,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     // 5. Dispose seek bar / stats notifiers
     _subtitleBottom.dispose();
     _refLines?.cancel();
+    _builtInShown?.cancel();
     _positionNotifier.dispose();
     _durationNotifier.dispose();
     _bufferNotifier.dispose();
@@ -1220,8 +1242,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     final subtitleTiming = _subtitleTiming;
     final subtitleActivity = _subtitleActivityLabel(subtitleTiming);
     final source = _selectedSubtitle?.translatedFrom;
-    final translationLoaded = source == null ||
-        (_sinhala != null && _sinhalaFrom == source.id);
+    final translationLoaded =
+        source == null || (_sinhala != null && _sinhalaFrom == source.id);
     final size = MediaQuery.of(context).size;
     final wide = playerIsWide(context);
     // Camera cutout (punch hole / notch) — the video draws under it (see
@@ -1457,8 +1479,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                         ..._episodeBrowserLayer(context),
 
                       // Layer 3: Unified Settings Panel (outside overlay)
-                      if (_showSettingsPanel)
-                        _buildSettingsPanel(context),
+                      if (_showSettingsPanel) _buildSettingsPanel(context),
                     ],
                   ),
                 ),

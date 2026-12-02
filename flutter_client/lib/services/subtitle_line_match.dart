@@ -77,10 +77,9 @@ class SubtitleLineMatch {
         if (((p.shown - p.inFile) - d).abs() <= _agree) p,
     ];
     if (agreeing.length >= 2) {
-      final delay = agreeing
-              .map((p) => p.shown - p.inFile)
-              .reduce((a, b) => a + b) /
-          agreeing.length;
+      final delay =
+          agreeing.map((p) => p.shown - p.inFile).reduce((a, b) => a + b) /
+              agreeing.length;
       return (delay: delay, speed: 1.0);
     }
     if (_pairs.length < 3) return null;
@@ -106,6 +105,46 @@ class SubtitleLineMatch {
 
   /// [text] as compared: no tags, speaker dashes or punctuation, lower
   /// case, single spaces.
+  /// How much later [a]'s lines start than the same lines in [b] (seconds;
+  /// negative: earlier), over [a]'s lines from [from] to [to]: lines with
+  /// the same words (or one beginning the other), found once in [b]. Null
+  /// with fewer than three such lines, or when they don't agree (most
+  /// within half a second of the middle one). For the video's own
+  /// subtitles where listening can't time them (TV captions, on screen
+  /// without a gap: The Mentalist S2E6, 2 Dec 2026): a downloaded copy
+  /// that listening times clearly lends its timing through this.
+  static double? offsetBetween(
+      List<SubtitleCue> a, List<SubtitleCue> b, double from, double to) {
+    final keyed = [
+      for (final c in b)
+        if (normalise(c.text).length >= _minLength)
+          (start: c.start, key: normalise(c.text)),
+    ];
+    final diffs = <double>[];
+    for (final c in a) {
+      if (c.start < from || c.start > to) continue;
+      final key = normalise(c.text);
+      if (key.length < _minLength) continue;
+      double? found;
+      var count = 0;
+      for (final k in keyed) {
+        final same = k.key == key ||
+            (key.length >= _minPrefix && k.key.startsWith(key)) ||
+            (k.key.length >= _minPrefix && key.startsWith(k.key));
+        if (!same) continue;
+        count++;
+        found = k.start;
+        if (count > 1) break;
+      }
+      if (count == 1 && found != null) diffs.add(c.start - found);
+    }
+    if (diffs.length < 3) return null;
+    diffs.sort();
+    final middle = diffs[diffs.length ~/ 2];
+    final near = diffs.where((d) => (d - middle).abs() <= 0.5).length;
+    return near >= 3 && near >= diffs.length * 0.6 ? middle : null;
+  }
+
   static String normalise(String text) => text
       .replaceAll(RegExp(r'<[^>]*>'), ' ')
       .replaceAll(RegExp(r'\{[^}]*\}'), ' ')

@@ -543,6 +543,16 @@ class LibtorrentFlutter {
     return true;
   }
 
+  /// Tells the engine the device has little memory ([low]: a smaller
+  /// memory cache and disk write queue). Returns false, doing nothing, with
+  /// a native library that predates the call.
+  bool setLowMemory(bool low) {
+    final fn = _b.setLowMemory;
+    if (fn == null) return false;
+    fn(_session, low ? 1 : 0);
+    return true;
+  }
+
   // ─── Engine Configuration — port of settings/btsets.go + btserver.go ───────
 
   /// Apply TorrServer-style engine configuration.

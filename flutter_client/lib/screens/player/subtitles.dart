@@ -35,8 +35,7 @@ extension _PlayerSubtitles on _PlayerScreenState {
 
   TextStyle _subtitleStyle() {
     final track = _selectedSubtitle;
-    final sinhala =
-        track != null && _getLanguageName(track.lang) == 'Sinhala';
+    final sinhala = track != null && _getLanguageName(track.lang) == 'Sinhala';
     return TextStyle(
       // Keep Sinhala punctuation and spaces in the same font as the words.
       fontFamily: sinhala ? 'NotoSansSinhala' : null,
@@ -320,6 +319,13 @@ extension _PlayerSubtitles on _PlayerScreenState {
     _discardRetimedFiles();
     _lineMatches.clear();
     _lineTimed.clear();
+    _builtInLines.clear();
+    _builtInSeen.clear();
+    _builtInHeard.clear();
+    _builtInNextCheck = Duration.zero;
+    _builtInOff.clear();
+    _builtInListens = 0;
+    _builtInResync = null;
     _lineRef = null;
     _lastRefLine = '';
     _subtitleTimings.clear();
@@ -626,7 +632,9 @@ extension _PlayerSubtitles on _PlayerScreenState {
     final sinhala = _sinhalaTrack();
     // Each language's best first (the panel shows one per language).
     final ordered = [..._embeddedSubtitles, ..._externalSubtitles];
-    final position = {for (var i = 0; i < ordered.length; i++) ordered[i].id: i};
+    final position = {
+      for (var i = 0; i < ordered.length; i++) ordered[i].id: i
+    };
     ordered.sort((a, b) {
       final byRank = _copyRank(a).compareTo(_copyRank(b));
       return byRank != 0 ? byRank : position[a.id]!.compareTo(position[b.id]!);
@@ -722,8 +730,8 @@ extension _PlayerSubtitles on _PlayerScreenState {
       _conflictCache.putIfAbsent(
           track.id,
           () =>
-              SubtitleService.likeness(track,
-                  '${_currentStream.title}\n${_currentStream.name}') <
+              SubtitleService.likeness(
+                  track, '${_currentStream.title}\n${_currentStream.name}') <
               0);
 
   /// SubtitleService.kindOf, worked out once per subtitle: it's asked for
@@ -781,7 +789,8 @@ extension _PlayerSubtitles on _PlayerScreenState {
   /// The subtitles to pick for the viewer in [languageName], or null.
   SubtitleTrackData? _bestSubtitleIn(String languageName) {
     final pool = [
-      ..._embeddedSubtitles.where((s) => _getLanguageName(s.lang) == languageName),
+      ..._embeddedSubtitles
+          .where((s) => _getLanguageName(s.lang) == languageName),
       ..._externalSubtitles.where((s) =>
           s.url.isNotEmpty &&
           !_rejectedSubtitles.contains(s.id) &&
@@ -1076,7 +1085,9 @@ extension _PlayerSubtitles on _PlayerScreenState {
     if (_duration <= Duration.zero) return _PlayerScreenState._autoSyncRecheck;
     final sixth = _duration ~/ 6;
     if (sixth < const Duration(minutes: 4)) return const Duration(minutes: 4);
-    return sixth > _PlayerScreenState._autoSyncRecheck ? _PlayerScreenState._autoSyncRecheck : sixth;
+    return sixth > _PlayerScreenState._autoSyncRecheck
+        ? _PlayerScreenState._autoSyncRecheck
+        : sixth;
   }
 
   /// Whether subtitles whose lines are [cues] can be this video's at all,
@@ -1087,7 +1098,9 @@ extension _PlayerSubtitles on _PlayerScreenState {
     if (_duration <= Duration.zero) return true;
     final length = _duration.inMilliseconds / 1000;
     final last = cues.fold<double>(0, (m, c) => c.end > m ? c.end : m);
-    return cues.isNotEmpty && last <= length * 1.08 + 60 && last >= length * 0.5;
+    return cues.isNotEmpty &&
+        last <= length * 1.08 + 60 &&
+        last >= length * 0.5;
   }
 
   /// Where [track]'s lines are kept (see _cuesOf): its retimed copy's,
@@ -1130,7 +1143,23 @@ extension _PlayerSubtitles on _PlayerScreenState {
   /// meanwhile.
   Future<void> _resyncSubtitles() async {
     final track = _selectedSubtitle;
-    if (track == null || track.isEmbedded || _resyncing != null) return;
+    if (track != null && track.isEmbedded) {
+      // The video's own: checked afresh at once (see _checkBuiltIn).
+      if (_builtInResync != null) return;
+      print("[sync] the viewer asked to check the video's own "
+          '${track.lang} subtitles (${track.id})');
+      _updateState(() {
+        _builtInResync = track.id;
+        _builtInResyncFrom = _builtInListens;
+      });
+      _builtInSeen.remove(track.id);
+      // The stretches watched already (their lines noted) heard afresh:
+      // an answer in moments, not minutes.
+      _builtInHeard.clear();
+      _builtInNextCheck = Duration.zero;
+      return;
+    }
+    if (track == null || _resyncing != null) return;
     final source = track.translatedFrom ?? track;
     print('[sync] the viewer asked to sync ${track.lang} (${track.id}) again');
     final kept = _isTimed(track)
@@ -1204,7 +1233,9 @@ extension _PlayerSubtitles on _PlayerScreenState {
         if (usable(s) && _getLanguageName(s.lang) == language) s,
     ]..sort((a, b) {
         final byRank = _copyRank(a).compareTo(_copyRank(b));
-        return byRank != 0 ? byRank : position[a.id]!.compareTo(position[b.id]!);
+        return byRank != 0
+            ? byRank
+            : position[a.id]!.compareTo(position[b.id]!);
       });
     final copies = own.take(_PlayerScreenState._copiesTested).toList();
     if (!copies.any((s) => s.id == selected.id) && usable(selected)) {
@@ -1241,6 +1272,11 @@ extension _PlayerSubtitles on _PlayerScreenState {
   void _maybeAutoSync(Duration pos) {
     _noteWatched(pos);
     final track = _selectedSubtitle;
+    // The video's own subtitles: shown at once, and checked (_checkBuiltIn).
+    if (track != null && track.isEmbedded) {
+      _maybeCheckBuiltIn(track, pos);
+      return;
+    }
     if (track == null ||
         track.isEmbedded ||
         _autoSyncing ||
@@ -1303,6 +1339,211 @@ extension _PlayerSubtitles on _PlayerScreenState {
     _autoSync(track, from: stretch.start, to: stretch.end);
   }
 
+  /// The video's own subtitles shown: they're usually in time with it, so
+  /// they show at once — but not always (The Mentalist S2E6's built-in
+  /// English, TV captions, was 2–7 s early, 2 Dec 2026), so they're
+  /// checked against the sound like any other (see _checkBuiltIn): once
+  /// two minutes of them have been watched (their lines are noted as
+  /// they're shown: _onShownBuiltInLine), then now and then, or at once
+  /// when the viewer presses sync.
+  void _maybeCheckBuiltIn(SubtitleTrackData track, Duration pos) {
+    _builtInShown ??= player.stream.subtitle.listen(_onShownBuiltInLine);
+    if (_autoSyncing ||
+        _testingCopies ||
+        _isMediaOpening ||
+        _switchingQuality ||
+        _duration <= Duration.zero ||
+        !_isPlaying ||
+        _isBuffering ||
+        pos < _builtInNextCheck) {
+      return;
+    }
+    final lines = _builtInLines[track.id];
+    if (lines == null || lines.length < 8) return;
+    final now = DateTime.now();
+    if (now.isBefore(_nextSyncLook)) return;
+    _nextSyncLook = now.add(const Duration(seconds: 2));
+    // Watched (so its lines were noted), not heard yet, the most talk.
+    final stretch = SubtitleSync.bestStretch(
+      cues: lines,
+      available: _watchedRanges,
+      length: _PlayerScreenState._listenLength.inMilliseconds / 1000,
+      heard: _builtInHeard,
+    );
+    if (stretch == null) return;
+    final inIt = lines
+        .where((c) => c.start >= stretch.start && c.end <= stretch.end)
+        .length;
+    if (inIt < 8) return;
+    unawaited(_checkBuiltIn(track, stretch.start, stretch.end));
+  }
+
+  /// A line of the video's own subtitles came on screen (the track shown):
+  /// noted with its times in the track — mpv's, unmoved by any delay the
+  /// app has given it — for _checkBuiltIn. (Not by the silent player that
+  /// decodes the sound: it races through, and its changes come too fast to
+  /// follow — one line of some thirty in two minutes, on a PC.)
+  Future<void> _onShownBuiltInLine(List<String> shown) async {
+    final track = _selectedSubtitle;
+    if (track == null || !track.isEmbedded || shown.isEmpty) return;
+    if (shown[0].trim().isEmpty) return;
+    final url = _streamUrl;
+    double? start, end;
+    try {
+      final mpv = player.platform as NativePlayer;
+      start = double.tryParse(await mpv.getProperty('sub-start'));
+      end = double.tryParse(await mpv.getProperty('sub-end'));
+    } catch (_) {}
+    if (start == null || end == null || end <= start) return;
+    if (!mounted || _streamUrl != url || _selectedSubtitle?.id != track.id) {
+      return;
+    }
+    final lines = _builtInLines.putIfAbsent(track.id, () => []);
+    if (lines.any((c) => (c.start - start!).abs() < 0.05)) return;
+    // (With its words: matched to downloaded copies' lines, see
+    // _checkBuiltIn.)
+    lines.add(SubtitleCue(start, end, shown[0]));
+  }
+
+  /// [track], built into the video, against a stretch of its sound
+  /// watched already: its lines noted there (_onShownBuiltInLine) lined up
+  /// with the talking, as a downloaded copy's would be. Moved only when two
+  /// separate stretches agree on a timing [_autoSyncMinChange] or more from
+  /// the one it has — and then it's no longer used to time the downloaded
+  /// copies (see _builtInRefFor).
+  Future<void> _checkBuiltIn(
+      SubtitleTrackData track, double from, double to) async {
+    final url = _streamUrl;
+    _autoSyncing = true;
+    var settled = false;
+    final lines = [
+      for (final c in _builtInLines[track.id] ?? const <SubtitleCue>[])
+        if (c.end > from - 60 && c.start < to + 60) c,
+    ];
+    try {
+      final audio = player.state.track.audio.id;
+      final centre = await _soundHasCentre();
+      print("[sync] checking the video's own ${track.lang} subtitles "
+          '(${track.id}): ${from.round()}–${to.round()} s');
+      final took = Stopwatch()..start();
+      final pcm = await SubtitleSync.decodeSound(
+        url,
+        start: from,
+        end: to,
+        audioTrack: audio == 'auto' || audio == 'no' ? null : audio,
+        isCancelled: () => !mounted || _streamUrl != url,
+        gentle: TvDevice.isTv || VisualEffectsService().isSlowDevice,
+        centreOnly: centre,
+      );
+      if (!mounted || _streamUrl != url) return;
+      if (pcm == null || pcm.length < 60 * SubtitleSync.sampleRate) {
+        print("[sync] couldn't get the sound "
+            '(${pcm == null ? 'none' : '${pcm.length ~/ SubtitleSync.sampleRate} s'}'
+            ' in ${took.elapsedMilliseconds} ms)');
+        return;
+      }
+      final end = from + pcm.length / SubtitleSync.sampleRate;
+      _builtInHeard.add((start: from, end: end));
+      _builtInListens++;
+      print('[sync] heard ${from.round()}–${end.round()} s '
+          '(${took.elapsedMilliseconds} ms)');
+      if (_selectedSubtitle?.id != track.id) return;
+      // The language's downloaded copies against the same sound: where
+      // the track can't be timed by its own lines (TV captions, on screen
+      // without a gap), a copy timed clearly lends its timing through the
+      // lines the two share (SubtitleLineMatch.offsetBetween).
+      final language = _getLanguageName(track.lang);
+      final copies = <SubtitleTrackData, List<SubtitleCue>>{};
+      for (final c in _externalSubtitles
+          .where((s) =>
+              s.url.isNotEmpty &&
+              !_rejectedSubtitles.contains(s.id) &&
+              _kindOf(s) != SubtitleKind.signsOnly &&
+              _getLanguageName(s.lang) == language)
+          .take(6)) {
+        try {
+          copies[c] = await _cuesOf(c);
+        } catch (_) {}
+      }
+      if (!mounted || _streamUrl != url) return;
+      final results =
+          await _findTimingsInBackground(pcm, from, [lines, ...copies.values]);
+      final direct = results.first;
+      print("[sync] the video's own ${track.lang} "
+          '${from.round()}–${end.round()} s: $direct');
+      var result = direct;
+      var i = 0;
+      for (final entry in copies.entries) {
+        final r = results[++i];
+        // (Clear on its own: two minutes are never "sure".)
+        if (r == null ||
+            r.score < SubtitleTimingEvidence.minScore ||
+            r.margin < 0.05 ||
+            (r.speed - 1).abs() > 0.001) {
+          continue;
+        }
+        final apart =
+            SubtitleLineMatch.offsetBetween(lines, entry.value, from, end);
+        if (apart == null) continue;
+        final lent = SubtitleSyncResult(
+            delay: r.delay - apart,
+            speed: 1,
+            score: r.score,
+            margin: r.margin,
+            sure: true);
+        print('[sync]   by ${entry.key.id} ($r; its lines '
+            '${apart.toStringAsFixed(2)} s apart): ${lent.delay.toStringAsFixed(2)} s');
+        if (result == null || lent.margin > result.margin) result = lent;
+      }
+      if (result == null || !mounted || _streamUrl != url) return;
+      final evidence =
+          _builtInSeen.putIfAbsent(track.id, SubtitleTimingEvidence.new);
+      if (!evidence.confirms(result, from, end)) return;
+      settled = true;
+      final delay = (result.delay * 100).round() / 100;
+      final shown = _selectedSubtitle?.id == track.id;
+      final now = shown
+          ? (delay: _subtitleDelaySeconds, speed: _subtitleSpeed)
+          : _subtitleTimings[track.id] ?? (delay: 0.0, speed: 1.0);
+      if (_builtInResync == track.id) _updateState(() => _builtInResync = null);
+      if ((now.delay - delay).abs() < _PlayerScreenState._autoSyncMinChange &&
+          (now.speed - result.speed).abs() < 0.001) {
+        print("[sync] the video's own subtitles are in time");
+        return;
+      }
+      print("[sync] the video's own subtitles are out of time: moved "
+          '${delay.toStringAsFixed(2)} s, '
+          'speed ${result.speed.toStringAsFixed(4)}');
+      _builtInOff.add(track.id);
+      await _applyConfirmedTiming(track, (delay: delay, speed: result.speed),
+          at: (from + end) / 2);
+    } catch (e) {
+      print("[sync] checking the video's own subtitles failed: $e");
+    } finally {
+      _autoSyncing = false;
+      if (mounted && _streamUrl == url) {
+        // Once settled, checked again now and then (a copy can drift);
+        // till then, listened to again soon.
+        // Three answers kept with no two agreeing: less often (as when no
+        // copy fits).
+        final unsettled = _builtInSeen[track.id]?.heard ?? 0;
+        _builtInNextCheck = _currentPosition +
+            (settled
+                ? _autoSyncRecheckEvery
+                : unsettled >= 3
+                    ? _PlayerScreenState._noFitGap
+                    : _PlayerScreenState._listenGap);
+        // The viewer's check: given up after four listens with no two
+        // agreeing (a fight, music): the timing it had stays.
+        if (_builtInResync == track.id &&
+            _builtInListens - _builtInResyncFrom >= 4) {
+          print('[sync] nothing clearer found; the timing it had is kept');
+          _updateState(() => _builtInResync = null);
+        }
+      }
+    }
+  }
+
   /// Whether the sound being heard has a centre channel (5.1, 7.1): where
   /// films put the dialogue, listened to alone (see SubtitleSync.
   /// decodeSound). Asked of the player once per copy.
@@ -1343,8 +1584,7 @@ extension _PlayerSubtitles on _PlayerScreenState {
       Duration moved(Duration next) =>
           pos + (next > was ? next - was : Duration.zero);
       _nextListenAt = moved(_nextListenAt);
-      _autoSyncTries.updateAll(
-          (_, t) => (tries: t.tries, next: moved(t.next)));
+      _autoSyncTries.updateAll((_, t) => (tries: t.tries, next: moved(t.next)));
     }
     final at = pos.inMilliseconds / 1000;
     final last = _watchedRanges.lastOrNull;
@@ -1364,9 +1604,11 @@ extension _PlayerSubtitles on _PlayerScreenState {
   List<({double start, double end})> _downloadedRanges(Duration pos) {
     final at = pos.inMilliseconds / 1000;
     final ahead = player.state.buffer.inMilliseconds / 1000;
+    final downloaded = _downloadedAhead(at);
     final ranges = [
       ..._watchedRanges,
       if (ahead > at) (start: at, end: ahead),
+      if (downloaded != null && downloaded > at) (start: at, end: downloaded),
     ]..sort((a, b) => a.start.compareTo(b.start));
     final merged = <({double start, double end})>[];
     for (final r in ranges) {
@@ -1378,6 +1620,48 @@ extension _PlayerSubtitles on _PlayerScreenState {
       }
     }
     return merged;
+  }
+
+  /// How far into the video (seconds) the torrent has downloaded without a
+  /// gap from where it's being read — often minutes past the player's own
+  /// read-ahead (60 s at most) — so listening needn't wait for the viewer
+  /// to reach a stretch: subtitles were timed only after some 4 minutes of
+  /// watching (two separate 2-minute stretches), 5 on a tester's TV (Ant-
+  /// Man and the Wasp, 2 Dec 2026). From the engine's report: how many
+  /// bytes past its read position it has, which it gives as seconds by its
+  /// own guess of the bitrate from the file's size (undone here, then
+  /// turned into time by the real length), with a margin, as a video's
+  /// bitrate varies. Null when it can't tell (not a torrent, or the player
+  /// reading somewhere else: a file's index at its end).
+  double? _downloadedAhead(double at) {
+    final total = _duration.inMilliseconds / 1000;
+    if (total <= 0) return null;
+    final StreamInfo? info;
+    try {
+      info = LibtorrentFlutter.instance.getStreamInfo(_streamId);
+    } catch (_) {
+      return null;
+    }
+    if (info == null || info.fileSize <= 0 || info.bufferPieces <= 0) {
+      return null;
+    }
+    final size = info.fileSize;
+    // The engine's guess of the length, by size (torrent_bridge.cpp).
+    final guess = size < 400 << 20
+        ? 3600.0
+        : size < 1 << 30
+            ? 5400.0
+            : size < 3 << 30
+                ? 6600.0
+                : size < 8 << 30
+                    ? 7200.0
+                    : 9000.0;
+    final head = info.readHead / size * total;
+    if (head < at - 30 || head > at + 300) return null;
+    final end = math.min(total,
+        (info.readHead + info.bufferSeconds * size / guess) / size * total);
+    final safe = head + (end - head) * 0.85 - 10;
+    return safe > head ? safe : null;
   }
 
   /// Listens to the sound from [from] to [to] seconds (a second, silent
@@ -1407,6 +1691,7 @@ extension _PlayerSubtitles on _PlayerScreenState {
         if (busy > worst) worst = busy;
       }
     }
+
     SchedulerBinding.instance.addTimingsCallback(onFrames);
     // And the video's own dropped frames (what a viewer sees as stutter).
     Future<int> dropped() async {
@@ -1417,6 +1702,7 @@ extension _PlayerSubtitles on _PlayerScreenState {
         return 0;
       }
     }
+
     final droppedBefore = await dropped();
     final took = Stopwatch()..start();
     print('[sync] listening: ${from.round()}–${to.round()} s of the video'
@@ -1440,7 +1726,8 @@ extension _PlayerSubtitles on _PlayerScreenState {
       if (!mounted || _streamUrl != url) return;
       if (pcm == null || pcm.length < 60 * SubtitleSync.sampleRate) {
         print("[sync] couldn't get the sound "
-            '(${took.elapsedMilliseconds} ms)');
+            '(${pcm == null ? 'none' : '${pcm.length ~/ SubtitleSync.sampleRate} s'}'
+            ' in ${took.elapsedMilliseconds} ms)');
         return;
       }
       final end = from + pcm.length / SubtitleSync.sampleRate;
@@ -1478,8 +1765,8 @@ extension _PlayerSubtitles on _PlayerScreenState {
   /// [track], timed already, against another stretch of the sound: moved
   /// only when two separate stretches agree on a timing [_autoSyncMinChange]
   /// or more from the one it has.
-  Future<void> _recheckTiming(SubtitleTrackData track, String url,
-      double start, double end, Int16List pcm) async {
+  Future<void> _recheckTiming(SubtitleTrackData track, String url, double start,
+      double end, Int16List pcm) async {
     final cues = await _cuesOf(track);
     final result = (await _findTimingsInBackground(pcm, start, [cues])).single;
     _testedOn.add('${track.id}@$start');
@@ -1610,10 +1897,8 @@ extension _PlayerSubtitles on _PlayerScreenState {
       r'-([A-Za-z0-9]+)(?:\[[^\]]*\])?(?:\.(?:mkv|mp4|avi|srt|ass))?\s*$');
 
   /// The release group at the end of a release name ("…H264-NTb" → "ntb").
-  static String? _releaseGroupOf(String name) => _releaseGroupPattern
-      .firstMatch(name.trim())
-      ?.group(1)
-      ?.toLowerCase();
+  static String? _releaseGroupOf(String name) =>
+      _releaseGroupPattern.firstMatch(name.trim())?.group(1)?.toLowerCase();
 
   static const _seriesTimingsKey = 'subtitle_series_timings';
 
@@ -1798,7 +2083,8 @@ extension _PlayerSubtitles on _PlayerScreenState {
           _testedOn.add('${c.id}@${h.start}');
           print('[sync]   ${c.lang} ${c.id}: $r');
           if (r == null || _autoSynced.contains(c.id)) continue;
-          final evidence = _autoSyncSeen.putIfAbsent(c.id, () => _evidenceFor(c));
+          final evidence =
+              _autoSyncSeen.putIfAbsent(c.id, () => _evidenceFor(c));
           if (!evidence.confirms(r, h.start, h.end)) continue;
           print('[sync] ${c.lang} ${c.id} timed: two stretches agree on '
               '${r.delay.toStringAsFixed(2)} s');
@@ -1850,7 +2136,10 @@ extension _PlayerSubtitles on _PlayerScreenState {
     // (theirs, or another copy switched to) — or, every copy heard enough
     // and none fitting, the panel says so.
     final asked = _resyncing;
-    if (asked != null && shown != null && shown.id == asked && !_isTimed(shown)) {
+    if (asked != null &&
+        shown != null &&
+        shown.id == asked &&
+        !_isTimed(shown)) {
       final own = [
         for (final c in _copiesToTest(shown))
           if (_getLanguageName(c.lang) == language) c,
@@ -1933,8 +2222,7 @@ extension _PlayerSubtitles on _PlayerScreenState {
       for (final s in _externalSubtitles)
         if (usable(s) &&
             ((s.matchesFile && !_subtitleSourceConflicts(s)) ||
-                (_autoSynced.contains(s.id) &&
-                    _subtitleTimings[s.id] != null)))
+                (_autoSynced.contains(s.id) && _subtitleTimings[s.id] != null)))
           s,
     ];
     // Made for a copy like it: two that agree. (Not for one made for this
@@ -1949,7 +2237,7 @@ extension _PlayerSubtitles on _PlayerScreenState {
                   SubtitleService.likeness(s, video) >= 2)
                 s,
           ]..sort((a, b) => SubtitleService.likeness(b, video)
-              .compareTo(SubtitleService.likeness(a, video))));
+            .compareTo(SubtitleService.likeness(a, video))));
     if (fitting.isEmpty && alike.length < 2) return;
     final picked = [...fitting.take(2), ...alike.take(4)];
     // The same references as last time: no use trying again.
@@ -1970,8 +2258,7 @@ extension _PlayerSubtitles on _PlayerScreenState {
         ],
         [for (final r in picked) fitting.contains(r)],
         [
-          for (final r in picked)
-            r.matchesFile ? null : _subtitleTimings[r.id],
+          for (final r in picked) r.matchesFile ? null : _subtitleTimings[r.id],
         ],
       );
       if (!mounted || _streamUrl != url) return;
@@ -2054,7 +2341,8 @@ extension _PlayerSubtitles on _PlayerScreenState {
         SubtitleRetime.mapAgainst(cues, [
           for (final c in SubtitleSync.parseCues(refTexts[i]))
             if (timings[i] case final t?)
-              SubtitleCue(c.start * t.speed + t.delay, c.end * t.speed + t.delay)
+              SubtitleCue(
+                  c.start * t.speed + t.delay, c.end * t.speed + t.delay)
             else
               c,
         ]),
@@ -2091,13 +2379,12 @@ extension _PlayerSubtitles on _PlayerScreenState {
   String? _subtitleActivityLabel(_SubtitleTiming? timing) {
     final source = _selectedSubtitle?.translatedFrom;
     if (timing == _SubtitleTiming.noFit) return null;
-    if (source != null && source.id == _sinhalaFrom &&
+    if (source != null &&
+        source.id == _sinhalaFrom &&
         (_sinhala?.waitingForScene.value ?? _sinhalaStarting != null)) {
       return 'සිංහල උපසිරැසි සකසමින්…';
     }
-    return timing == _SubtitleTiming.checking
-        ? 'Syncing subtitles…'
-        : null;
+    return timing == _SubtitleTiming.checking ? 'Syncing subtitles…' : null;
   }
 
   /// The subtitle panel's word on the timing, or null. (While it's being
@@ -2205,7 +2492,8 @@ extension _PlayerSubtitles on _PlayerScreenState {
       final url = _streamUrl;
       // Confirmed when this copy was played before.
       final saved = await _savedTiming(track);
-      if (!mounted || _streamUrl != url || request != _subtitleSelectionRequest) return;
+      if (!mounted || _streamUrl != url || request != _subtitleSelectionRequest)
+        return;
       if (saved != null) {
         timing = (delay: saved.delay, speed: saved.speed);
         _autoSynced.add(track.id);
@@ -2238,7 +2526,8 @@ extension _PlayerSubtitles on _PlayerScreenState {
       final lang = track?.lang ?? '';
       SharedPreferences.getInstance().then((prefs) async {
         // The same choice again isn't a change to sync.
-        if (prefs.getString(_PlayerScreenState._subtitleLangPrefKey) == lang) return;
+        if (prefs.getString(_PlayerScreenState._subtitleLangPrefKey) == lang)
+          return;
         SyncLedger().touch('settings', _PlayerScreenState._subtitleLangPrefKey);
         await prefs.setString(_PlayerScreenState._subtitleLangPrefKey, lang);
       });
@@ -2293,7 +2582,9 @@ extension _PlayerSubtitles on _PlayerScreenState {
     final language = _getLanguageName(source.lang);
     return _embeddedSubtitles.where((e) {
       final label = (e.label ?? '').toLowerCase();
-      return _getLanguageName(e.lang) == language &&
+      // (Not one found out of time by listening: see _checkBuiltIn.)
+      return !_builtInOff.contains(e.id) &&
+          _getLanguageName(e.lang) == language &&
           !label.contains('forced') &&
           !label.contains('sign');
     }).firstOrNull;
@@ -2357,7 +2648,8 @@ extension _PlayerSubtitles on _PlayerScreenState {
       // The Sinhala shown made from it takes this timing, even over one
       // it had (see _takeSourceTiming); and the viewer's doubt is settled.
       _distrusted.remove(copy.id);
-      if (_selectedSubtitle case final s? when s.translatedFrom?.id == copy.id) {
+      if (_selectedSubtitle case final s?
+          when s.translatedFrom?.id == copy.id) {
         _autoSynced.remove(s.id);
         _distrusted.remove(s.id);
       }

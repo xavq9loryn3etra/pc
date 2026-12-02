@@ -387,11 +387,11 @@ extension _PlayerOverlays on _PlayerScreenState {
           // A language, or off: which copy of it is the app's to pick
           // (the best timed one), and to swap if another fits better.
           subtitleSyncing: _resyncing != null ||
+              _builtInResync != null ||
               _subtitleTiming == _SubtitleTiming.checking,
+          // (The video's own subtitles too: they can be out of time.)
           onResyncSubtitles:
-              _selectedSubtitle == null || _selectedSubtitle!.isEmbedded
-                  ? null
-                  : _resyncSubtitles,
+              _selectedSubtitle == null ? null : _resyncSubtitles,
           onSubtitleSelected: (track) {
             final copy = track == null
                 ? null
@@ -496,9 +496,7 @@ class _SubtitleActivityBarState extends State<_SubtitleActivityBar>
     final sinhala = RegExp(r'[\u0D80-\u0DFF]').hasMatch(widget.label);
     final style = TextStyle(
       // In Sinhala, as Sinhala subtitles are (see _sinhalaTextScale).
-      fontSize: sinhala
-          ? widget.fontSize * _sinhalaTextScale
-          : widget.fontSize,
+      fontSize: sinhala ? widget.fontSize * _sinhalaTextScale : widget.fontSize,
       height: 1.3,
       fontWeight: FontWeight.w500,
       color: Colors.white,

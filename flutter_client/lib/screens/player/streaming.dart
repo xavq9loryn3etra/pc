@@ -40,7 +40,19 @@ extension _PlayerStreaming on _PlayerScreenState {
     final phone = Platform.isAndroid || Platform.isIOS;
     mpv.onLoadHooks.add(() => _applyLoadStart(mpv));
     await mpv.observeProperty('chapter-list', _onMpvChapterList);
+    // A TV: its screen to the film's frame rate (see DisplayRate), known
+    // as the file opens, before the first frame.
+    if (TvDevice.isTv) {
+      await mpv.observeProperty('container-fps', (v) async {
+        final fps = double.tryParse(v) ?? 0;
+        if (fps > 0 && mounted) await DisplayRate.matchFilm(fps);
+      });
+    }
     // Which subtitle tracks are on, in the log ([subtitles] sid / secondary).
+    // Whether the video chip decodes the picture ("no": the processor
+    // does), in the log.
+    await mpv.observeProperty(
+        'hwdec-current', (v) async => print('[video] decoder: chip $v'));
     for (final p in ['sid', 'secondary-sid']) {
       await mpv.observeProperty(p, (v) async => print('[subtitles] $p = $v'));
     }
@@ -50,8 +62,11 @@ extension _PlayerStreaming on _PlayerScreenState {
       'demuxer-readahead-secs':
           '10', // Fetch 10s ahead (not 30) to start sooner
       // Demuxer cache ahead, and back-buffer for seeking.
-      'demuxer-max-bytes': phone ? '64M' : '150M',
-      'demuxer-max-back-bytes': phone ? '16M' : '50M',
+      // (Half that on a weak TV, TvDevice.isLowMemory: 1.5 GB in all.)
+      'demuxer-max-bytes':
+          TvDevice.isLowMemory ? '32M' : (phone ? '64M' : '150M'),
+      'demuxer-max-back-bytes':
+          TvDevice.isLowMemory ? '8M' : (phone ? '16M' : '50M'),
       'cache-pause-initial':
           'yes', // Pause at startup until initial cache fills
       'cache-pause-wait': '5', // Re-pause if buffer drops below 5s
@@ -293,7 +308,9 @@ extension _PlayerStreaming on _PlayerScreenState {
   /// Whether mpv [error] is about a file other than the video being played.
   static bool _isAboutOtherFile(String error) {
     if (error.toLowerCase().contains('external file')) return true;
-    final urls = _PlayerScreenState._urlPattern.allMatches(error).map((m) => m.group(0)!);
+    final urls = _PlayerScreenState._urlPattern
+        .allMatches(error)
+        .map((m) => m.group(0)!);
     return urls.isNotEmpty &&
         urls.every((u) => !u.contains('127.0.0.1') && !u.contains('localhost'));
   }
@@ -346,8 +363,11 @@ extension _PlayerStreaming on _PlayerScreenState {
   /// Paused by the viewer, it then waits for them; otherwise (paused by
   /// something along the way) it plays.
   void _checkReadyWhilePaused() {
-    if (!_isMediaOpening || _isPlaying || _switchingQuality ||
-        _recoveringStream || _closing) {
+    if (!_isMediaOpening ||
+        _isPlaying ||
+        _switchingQuality ||
+        _recoveringStream ||
+        _closing) {
       return;
     }
     if (_duration <= Duration.zero) return;
@@ -356,7 +376,8 @@ extension _PlayerStreaming on _PlayerScreenState {
     final at = _openingStartAt ??
         (share == null
             ? Duration.zero
-            : Duration(milliseconds: (_duration.inMilliseconds * share).round()));
+            : Duration(
+                milliseconds: (_duration.inMilliseconds * share).round()));
     // Not at its starting spot yet (the jump to the resume point).
     if (pos < at - const Duration(seconds: 5)) return;
     if (player.state.buffer - pos < const Duration(seconds: 3)) return;
@@ -407,8 +428,7 @@ extension _PlayerStreaming on _PlayerScreenState {
       final resumedFrom = _pendingResumeBadge;
       _pendingResumeBadge = null;
       if (resumedFrom != null) {
-        _showResumeBadge(
-            'Resumed from ${_formatDuration(_currentPosition)}');
+        _showResumeBadge('Resumed from ${_formatDuration(_currentPosition)}');
       }
     }
   }
@@ -521,7 +541,8 @@ extension _PlayerStreaming on _PlayerScreenState {
           at: DateTime.now(),
         );
       } else if (DateTime.now().difference(baseline.at) >= _openingWait &&
-          downloadedBytes - baseline.bytes < _PlayerScreenState._openingMinBytes &&
+          downloadedBytes - baseline.bytes <
+              _PlayerScreenState._openingMinBytes &&
           // Not a copy with much on the device already (resumed, or
           // downloaded whole): it has little or nothing left to fetch, so
           // its count stays flat however well it's doing — and this left a
@@ -560,8 +581,9 @@ extension _PlayerStreaming on _PlayerScreenState {
     _lastWatchdogPosition = _currentPosition;
     _lastWatchdogDownloadedBytes = downloadedBytes;
 
-    final threshold =
-        _isMediaOpening ? _PlayerScreenState._openingStallTicksThreshold : _PlayerScreenState._stallTicksThreshold;
+    final threshold = _isMediaOpening
+        ? _PlayerScreenState._openingStallTicksThreshold
+        : _PlayerScreenState._stallTicksThreshold;
     if (_stallTicks >= threshold) {
       _stallTicks = 0;
       _attemptStreamRecovery(
@@ -575,8 +597,7 @@ extension _PlayerStreaming on _PlayerScreenState {
   void _scheduleLengthCheck() {
     if (_lengthCheckOff || widget.movie.type != 'movie') return;
     _lengthCheckTimer?.cancel();
-    _lengthCheckTimer =
-        Timer(const Duration(milliseconds: 1500), _checkLength);
+    _lengthCheckTimer = Timer(const Duration(milliseconds: 1500), _checkLength);
   }
 
   /// A film's copy far shorter or longer than the film (see
@@ -660,9 +681,8 @@ extension _PlayerStreaming on _PlayerScreenState {
     _recoveringStream = true;
     _updateState(() {
       _switchingQuality = true;
-      _switchingMessage = dub
-          ? 'Finding a copy in $languageName…'
-          : 'Finding the right copy…';
+      _switchingMessage =
+          dub ? 'Finding a copy in $languageName…' : 'Finding the right copy…';
       _initialPositionRestored = false;
       _forgetFileSubtitles();
     });
@@ -729,7 +749,8 @@ extension _PlayerStreaming on _PlayerScreenState {
     final lastInPlace = _lastInPlaceReconnectAt;
     if (!_isMediaOpening &&
         (lastInPlace == null ||
-            DateTime.now().difference(lastInPlace) > _PlayerScreenState._inPlaceReconnectHolds)) {
+            DateTime.now().difference(lastInPlace) >
+                _PlayerScreenState._inPlaceReconnectHolds)) {
       await _reconnectInPlace(reason: reason);
       return;
     }
@@ -766,8 +787,8 @@ extension _PlayerStreaming on _PlayerScreenState {
         stuckTorrent.totalWanted > 0 &&
         stuckTorrent.totalDone >= stuckTorrent.totalWanted;
     // Much downloaded already: kept if another copy takes over (below).
-    final hadData =
-        (stuckTorrent?.totalDone ?? 0) >= _PlayerScreenState._openingHasDataBytes;
+    final hadData = (stuckTorrent?.totalDone ?? 0) >=
+        _PlayerScreenState._openingHasDataBytes;
 
     // Still starting: nothing's downloaded that could be damaged, so wiping
     // this copy and starting it over would only lose the peers it has
@@ -1163,9 +1184,8 @@ extension _PlayerStreaming on _PlayerScreenState {
       // start at about 90%, short of the 95% that counts as watched, and an
       // episode stopped there showed "2m left".
       final atCredits = _finishedWatching;
-      final double progress = atCredits
-          ? 1.0
-          : _currentPosition.inSeconds / _duration.inSeconds;
+      final double progress =
+          atCredits ? 1.0 : _currentPosition.inSeconds / _duration.inSeconds;
       await SavedMoviesService().addToHistory(
         widget.movie,
         season: _currentSeason,
@@ -1334,7 +1354,11 @@ extension _PlayerStreaming on _PlayerScreenState {
 
   /// The Quality button's label: the quality playing ("HD", "Full HD").
   String get _qualityLabel =>
-      const {4: 'Ultra HD', 3: 'Full HD', 2: 'HD', 1: 'SD'}[
-          StreamResolver.tierOf(_currentStream)] ??
+      const {
+        4: 'Ultra HD',
+        3: 'Full HD',
+        2: 'HD',
+        1: 'SD'
+      }[StreamResolver.tierOf(_currentStream)] ??
       'Quality';
 }

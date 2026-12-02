@@ -68,8 +68,8 @@ extension _PlayerSound on _PlayerScreenState {
     print('This copy\'s soundtracks are in ${heard.join(', ')}, not '
         '$wanted: a dub');
     unawaited(StreamResolver.noteHeardIn(imdbId, hash, heard));
-    unawaited(_leaveWrongCopy(
-        language: AudioLanguageService().languageFor(title)));
+    unawaited(
+        _leaveWrongCopy(language: AudioLanguageService().languageFor(title)));
   }
 
   Future<void> _initMediaSession() async {
@@ -220,8 +220,8 @@ extension _PlayerSound on _PlayerScreenState {
     if (clamped > 0) _volumeBeforeMute = clamped;
     player.setVolume(clamped);
     if (persist) {
-      SharedPreferences.getInstance()
-          .then((prefs) => prefs.setDouble(_PlayerScreenState._volumePrefKey, clamped));
+      SharedPreferences.getInstance().then((prefs) =>
+          prefs.setDouble(_PlayerScreenState._volumePrefKey, clamped));
     }
     if (showSlider) {
       _updateState(() => _controlsVisible = true);
@@ -261,6 +261,23 @@ extension _PlayerSound on _PlayerScreenState {
       if (Platform.isAndroid || Platform.isWindows) 'audio-channels': 'auto',
       'audio-swresample-o': 'lfe_mix_level=0.5',
     };
+    // A TV: Dolby Digital and DTS soundtracks go to the TV, soundbar or
+    // receiver as they are (passthrough), for it to unpack: the real
+    // surround on a soundbar, and the TV's processor spared the work. Only
+    // the formats it says it takes (asked each time: a soundbar may have
+    // been plugged in); mpv unpacks them itself, as before, when one won't
+    // open. Volume is the remote's on a TV anyway (mpv's doesn't reach a
+    // passed-through soundtrack).
+    if (TvDevice.isTv && Platform.isAndroid) {
+      try {
+        final formats = await const MethodChannel('popcorn/device')
+                .invokeListMethod<String>('passthroughFormats') ??
+            const <String>[];
+        print('[sound] passthrough: '
+            '${formats.isEmpty ? 'none' : formats.join(', ')}');
+        if (formats.isNotEmpty) options['audio-spdif'] = formats.join(',');
+      } catch (_) {}
+    }
     for (final o in options.entries) {
       if (!mounted) return;
       try {

@@ -151,298 +151,310 @@ class _MoviePosterState extends State<MoviePoster> {
 
   @override
   Widget build(BuildContext context) {
-    Widget imageContent = Hero(
-      tag: widget.heroTag ?? 'movie_${widget.movie.id}_${hashCode}',
-      child: Container(
-        width: widget.width == double.infinity ? double.infinity : widget.width,
-        height:
-            widget.height == double.infinity ? double.infinity : widget.height,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(8),
-          boxShadow: const [
-            BoxShadow(
-              color: Colors.black45,
-              blurRadius: 8,
-              offset: Offset(0, 4),
-            ),
-          ],
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: ListenableBuilder(
-          listenable: Listenable.merge([
-            SavedMoviesService(),
-            FeatureFlagsService().hidePlayback,
-          ]),
-          builder: (context, _) {
-            final hidePlayback = FeatureFlagsService().hidePlayback.value;
-            final historyMovie = hidePlayback
-                ? null
-                : SavedMoviesService().getMovieFromHistory(widget.movie.id,
-                    type: widget.movie.type);
-            final progress = hidePlayback
-                ? null
-                : historyMovie?.progress ?? widget.movie.progress;
-            final currentSeason = hidePlayback
-                ? null
-                : historyMovie?.currentSeason ?? widget.movie.currentSeason;
-            final currentEpisode = hidePlayback
-                ? null
-                : historyMovie?.currentEpisode ?? widget.movie.currentEpisode;
-            final hasProgress = progress != null && progress > 0;
-            // Part-way, not watched (95%, as an episode card): the play
-            // button (see onPlay).
-            final resumable =
-                widget.onPlay != null && hasProgress && progress < 0.95;
-            // On a TV, an info button before it: the remote's selection
-            // lands on the buttons inside a card rather than the card
-            // itself (see TvTraversalPolicy), so without one OK could only
-            // play it, never open its page.
-            final tvInfo = TvDevice.isTv && resumable && widget.onTap != null;
-            // Where the play button's circle starts, from the card's edge.
-            final playLeft = tvInfo ? 8 + _playSize + 8 : 8.0;
-            final lineHeight =
-                MediaQuery.textScalerOf(context).scale(11) * 1.2;
-            // With play buttons (Continue Watching), every poster's bar sits
-            // on the button's line, so they're level side by side.
-            final rowHeight = widget.onPlay != null
-                ? math.max(lineHeight, _playSize)
-                : lineHeight;
-            final showBadge = widget.movie.type == 'tv' &&
-                currentSeason != null &&
-                currentEpisode != null;
+    // Measured here, outside the Hero: a poster flying back from a title
+    // page is laid out at a new size every frame, and its decode size (see
+    // decodeHeightFor) must not change with it.
+    Widget imageContent = LayoutBuilder(builder: (context, constraints) {
+      final drawnHeight = widget.height != double.infinity
+          ? widget.height
+          : constraints.maxHeight.isFinite
+              ? constraints.maxHeight
+              : 400.0;
+      return Hero(
+        tag: widget.heroTag ?? 'movie_${widget.movie.id}_${hashCode}',
+        child: Container(
+          width:
+              widget.width == double.infinity ? double.infinity : widget.width,
+          height: widget.height == double.infinity
+              ? double.infinity
+              : widget.height,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8),
+            boxShadow: const [
+              BoxShadow(
+                color: Colors.black45,
+                blurRadius: 8,
+                offset: Offset(0, 4),
+              ),
+            ],
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: ListenableBuilder(
+            listenable: Listenable.merge([
+              SavedMoviesService(),
+              FeatureFlagsService().hidePlayback,
+            ]),
+            builder: (context, _) {
+              final hidePlayback = FeatureFlagsService().hidePlayback.value;
+              final historyMovie = hidePlayback
+                  ? null
+                  : SavedMoviesService().getMovieFromHistory(widget.movie.id,
+                      type: widget.movie.type);
+              final progress = hidePlayback
+                  ? null
+                  : historyMovie?.progress ?? widget.movie.progress;
+              final currentSeason = hidePlayback
+                  ? null
+                  : historyMovie?.currentSeason ?? widget.movie.currentSeason;
+              final currentEpisode = hidePlayback
+                  ? null
+                  : historyMovie?.currentEpisode ?? widget.movie.currentEpisode;
+              final hasProgress = progress != null && progress > 0;
+              // Part-way, not watched (95%, as an episode card): the play
+              // button (see onPlay).
+              final resumable =
+                  widget.onPlay != null && hasProgress && progress < 0.95;
+              // On a TV, an info button before it: the remote's selection
+              // lands on the buttons inside a card rather than the card
+              // itself (see TvTraversalPolicy), so without one OK could only
+              // play it, never open its page.
+              final tvInfo = TvDevice.isTv && resumable && widget.onTap != null;
+              // Where the play button's circle starts, from the card's edge.
+              final playLeft = tvInfo ? 8 + _playSize + 8 : 8.0;
+              final lineHeight =
+                  MediaQuery.textScalerOf(context).scale(11) * 1.2;
+              // With play buttons (Continue Watching), every poster's bar sits
+              // on the button's line, so they're level side by side.
+              final rowHeight = widget.onPlay != null
+                  ? math.max(lineHeight, _playSize)
+                  : lineHeight;
+              final showBadge = widget.movie.type == 'tv' &&
+                  currentSeason != null &&
+                  currentEpisode != null;
 
-            final posterUrl = widget.movie.posterUrl;
-            final hasPoster = posterUrl != null && posterUrl.isNotEmpty;
-            final isSvg = hasPoster && posterUrl.toLowerCase().endsWith('.svg');
-            // Multiply by 1.5 to ensure sharpness (supersample slightly).
-            // A weak TV (TvDevice.isLowMemory): at the size it's drawn
-            // (a grid's posters are at most ~300 tall there), with a
-            // little to spare for growing when selected — about half the
-            // memory of each poster.
-            final weakTv = TvDevice.isLowMemory;
-            final decodeHeight =
-                ((widget.height == double.infinity
-                            ? (weakTv ? 300 : 400)
-                            : widget.height) *
-                        MediaQuery.of(context).devicePixelRatio *
-                        (weakTv ? 1.15 : 1.5))
-                    .toInt();
-            final Widget image = !hasPoster
-                ? Container(
-                    color: Colors.grey[900],
-                    child: const Center(
-                      child: Icon(Icons.movie_rounded, color: Colors.white24),
-                    ),
-                  )
-                : isSvg
-                    ? SvgPicture.network(
-                        posterUrl,
-                        fit: BoxFit.cover,
-                        alignment: Alignment.topCenter,
-                        placeholderBuilder: (context) => Shimmer.fromColors(
-                          baseColor: Colors.grey[900]!,
-                          highlightColor: Colors.grey[800]!,
-                          child: Container(color: Colors.black),
-                        ),
-                      )
-                    : CachedNetworkImage(
-                        imageUrl: posterUrl,
-                        fit: BoxFit.cover,
-                        alignment: Alignment.topCenter,
-                        memCacheHeight: decodeHeight,
-                        placeholder: (context, url) => Shimmer.fromColors(
-                          baseColor: Colors.grey[900]!,
-                          highlightColor: Colors.grey[800]!,
-                          child: Container(color: Colors.black),
-                        ),
-                        errorWidget: (context, url, error) => Container(
-                          color: Colors.grey[900],
-                          child: const Center(
-                            child: Icon(
-                              Icons.broken_image_rounded,
-                              color: Colors.white24,
+              final posterUrl = widget.movie.posterUrl;
+              final hasPoster = posterUrl != null && posterUrl.isNotEmpty;
+              final isSvg =
+                  hasPoster && posterUrl.toLowerCase().endsWith('.svg');
+              // Decoded at the size it's drawn (a grid's posters: measured,
+              // see below), with a little to spare for growing when selected
+              // (a TV) — not a fixed 400 tall and half again, several times
+              // the memory of each poster on a phone's grid.
+              final dpr = MediaQuery.of(context).devicePixelRatio;
+              int decodeHeightFor(double drawn) =>
+                  (drawn * dpr * 1.15).ceil().clamp(64, 2400);
+              final Widget image = !hasPoster
+                  ? Container(
+                      color: Colors.grey[900],
+                      child: const Center(
+                        child: Icon(Icons.movie_rounded, color: Colors.white24),
+                      ),
+                    )
+                  : isSvg
+                      ? SvgPicture.network(
+                          posterUrl,
+                          fit: BoxFit.cover,
+                          alignment: Alignment.topCenter,
+                          placeholderBuilder: (context) => Shimmer.fromColors(
+                            baseColor: Colors.grey[900]!,
+                            highlightColor: Colors.grey[800]!,
+                            child: Container(color: Colors.black),
+                          ),
+                        )
+                      : CachedNetworkImage(
+                          imageUrl: posterUrl,
+                          fit: BoxFit.cover,
+                          alignment: Alignment.topCenter,
+                          memCacheHeight: decodeHeightFor(drawnHeight),
+                          placeholder: (context, url) => Shimmer.fromColors(
+                            baseColor: Colors.grey[900]!,
+                            highlightColor: Colors.grey[800]!,
+                            child: Container(color: Colors.black),
+                          ),
+                          errorWidget: (context, url, error) => Container(
+                            color: Colors.grey[900],
+                            child: const Center(
+                              child: Icon(
+                                Icons.broken_image_rounded,
+                                color: Colors.white24,
+                              ),
                             ),
                           ),
-                        ),
-                      );
+                        );
 
-            if (!showBadge && !hasProgress) return image;
+              if (!showBadge && !hasProgress) return image;
 
-            // Watch history, in the episode cards' style (see EpisodeCard):
-            // the poster melts at the bottom into a blurred, darkened copy
-            // of itself, with the progress bar and "S1 · E3" on it.
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                EpisodeBackdrop(image: hasPoster && !isSvg ? posterUrl : null),
-                if (hasPoster && !isSvg)
-                  // Faded as it's drawn, not with a ShaderMask: that drew
-                  // each card to a layer of its own on every frame — some
-                  // four at once in Continue Watching, still drawn under a
-                  // details page as it slides in, where they cost a Galaxy
-                  // S25 Ultra frames.
-                  FadingCoverImage(
-                    url: posterUrl,
-                    cacheHeight: decodeHeight,
-                    alignment: Alignment.topCenter,
-                    fadeFrom: 0.68,
-                    fadeTo: 0.88,
-                  )
-                else
-                  ShaderMask(
-                    blendMode: BlendMode.dstIn,
-                    shaderCallback: (rect) => const LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [Colors.white, Colors.white, Colors.transparent],
-                      stops: [0, 0.68, 0.88],
-                    ).createShader(rect),
-                    child: image,
-                  ),
-                Positioned(
-                  left: 8,
-                  right: 8,
-                  // One text line high whether or not there's an "S1 · E3"
-                  // in it, so the bar sits at the same height on movie and
-                  // show cards side by side — or the play button's height,
-                  // 8px in from the edge, as the bar is.
-                  bottom: 8,
-                  height: rowHeight,
-                  child: Row(
-                    children: [
-                      // Room for the play button (drawn below, with a
-                      // finger-sized target round it).
-                      if (resumable) SizedBox(width: playLeft + _playSize),
-                      if (hasProgress)
-                        Expanded(
-                          child: Container(
-                            height: 3,
-                            decoration: BoxDecoration(
-                              color: Colors.white24,
-                              borderRadius: BorderRadius.circular(2),
-                            ),
-                            alignment: Alignment.centerLeft,
-                            child: FractionallySizedBox(
-                              widthFactor: progress.clamp(0.0, 1.0),
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  color: AppTheme.accent,
-                                  borderRadius: BorderRadius.circular(2),
+              // Watch history, in the episode cards' style (see EpisodeCard):
+              // the poster melts at the bottom into a blurred, darkened copy
+              // of itself, with the progress bar and "S1 · E3" on it.
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  EpisodeBackdrop(
+                      image: hasPoster && !isSvg ? posterUrl : null),
+                  if (hasPoster && !isSvg)
+                    // Faded as it's drawn, not with a ShaderMask: that drew
+                    // each card to a layer of its own on every frame — some
+                    // four at once in Continue Watching, still drawn under a
+                    // details page as it slides in, where they cost a Galaxy
+                    // S25 Ultra frames.
+                    FadingCoverImage(
+                      url: posterUrl,
+                      cacheHeight: decodeHeightFor(drawnHeight),
+                      alignment: Alignment.topCenter,
+                      fadeFrom: 0.68,
+                      fadeTo: 0.88,
+                    )
+                  else
+                    ShaderMask(
+                      blendMode: BlendMode.dstIn,
+                      shaderCallback: (rect) => const LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.white,
+                          Colors.white,
+                          Colors.transparent
+                        ],
+                        stops: [0, 0.68, 0.88],
+                      ).createShader(rect),
+                      child: image,
+                    ),
+                  Positioned(
+                    left: 8,
+                    right: 8,
+                    // One text line high whether or not there's an "S1 · E3"
+                    // in it, so the bar sits at the same height on movie and
+                    // show cards side by side — or the play button's height,
+                    // 8px in from the edge, as the bar is.
+                    bottom: 8,
+                    height: rowHeight,
+                    child: Row(
+                      children: [
+                        // Room for the play button (drawn below, with a
+                        // finger-sized target round it).
+                        if (resumable) SizedBox(width: playLeft + _playSize),
+                        if (hasProgress)
+                          Expanded(
+                            child: Container(
+                              height: 3,
+                              decoration: BoxDecoration(
+                                color: Colors.white24,
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                              alignment: Alignment.centerLeft,
+                              child: FractionallySizedBox(
+                                widthFactor: progress.clamp(0.0, 1.0),
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.accent,
+                                    borderRadius: BorderRadius.circular(2),
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      if (showBadge) ...[
-                        if (hasProgress) const SizedBox(width: 6),
-                        Text(
-                          'S$currentSeason · E$currentEpisode',
-                          maxLines: 1,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            height: 1.2,
-                            fontWeight: FontWeight.w500,
-                            color: Colors.white60,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                // The play button: a 28px white circle, 8px in from the
-                // corner, in a 44px target (a finger's) centred on it —
-                // the extra reaching into the poster's corner.
-                // The TV's info button, a frosted-dark circle with an "i",
-                // where the play button would be; the play button after it.
-                if (tvInfo)
-                  Positioned(
-                    left: 8 - (_playTarget - _playSize) / 2,
-                    bottom: 8 +
-                        (rowHeight - _playSize) / 2 -
-                        (_playTarget - _playSize) / 2,
-                    width: _playTarget,
-                    height: _playTarget,
-                    child: Material(
-                      type: MaterialType.transparency,
-                      child: InkWell(
-                        customBorder: const CircleBorder(),
-                        onTap: widget.onTap,
-                        child: Center(
-                          child: Container(
-                            width: _playSize,
-                            height: _playSize,
-                            decoration: BoxDecoration(
-                              color: Colors.black54,
-                              shape: BoxShape.circle,
-                              border: Border.all(color: Colors.white54),
+                        if (showBadge) ...[
+                          if (hasProgress) const SizedBox(width: 6),
+                          Text(
+                            'S$currentSeason · E$currentEpisode',
+                            maxLines: 1,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              height: 1.2,
+                              fontWeight: FontWeight.w500,
+                              color: Colors.white60,
                             ),
-                            child: const Icon(Icons.info_outline_rounded,
-                                size: 18,
-                                color: Colors.white,
-                                semanticLabel: 'More Info'),
                           ),
-                        ),
-                      ),
+                        ],
+                      ],
                     ),
                   ),
-                if (resumable)
-                  Positioned(
-                    left: playLeft - (_playTarget - _playSize) / 2,
-                    bottom: 8 +
-                        (rowHeight - _playSize) / 2 -
-                        (_playTarget - _playSize) / 2,
-                    width: _playTarget,
-                    height: _playTarget,
-                    child: Tooltip(
-                      message: 'Resume',
+                  // The play button: a 28px white circle, 8px in from the
+                  // corner, in a 44px target (a finger's) centred on it —
+                  // the extra reaching into the poster's corner.
+                  // The TV's info button, a frosted-dark circle with an "i",
+                  // where the play button would be; the play button after it.
+                  if (tvInfo)
+                    Positioned(
+                      left: 8 - (_playTarget - _playSize) / 2,
+                      bottom: 8 +
+                          (rowHeight - _playSize) / 2 -
+                          (_playTarget - _playSize) / 2,
+                      width: _playTarget,
+                      height: _playTarget,
                       child: Material(
                         type: MaterialType.transparency,
                         child: InkWell(
-                          mouseCursor: WidgetStateMouseCursor.clickable,
                           customBorder: const CircleBorder(),
-                          onTap: widget.onPlay,
+                          onTap: widget.onTap,
                           child: Center(
-                            // Starting (quickPlay): a loading ring round
-                            // the button; pressed again, it's given up.
-                            child: ValueListenableBuilder<String?>(
-                              valueListenable: quickPlayStarting,
-                              builder: (context, starting, button) => Stack(
-                                alignment: Alignment.center,
-                                clipBehavior: Clip.none,
-                                children: [
-                                  button!,
-                                  if (starting == widget.movie.storageKey)
-                                    const SizedBox.square(
-                                      dimension: _playSize + 10,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2.5,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                ],
+                            child: Container(
+                              width: _playSize,
+                              height: _playSize,
+                              decoration: BoxDecoration(
+                                color: Colors.black54,
+                                shape: BoxShape.circle,
+                                border: Border.all(color: Colors.white54),
                               ),
-                              child: Container(
-                                width: _playSize,
-                                height: _playSize,
-                                decoration: const BoxDecoration(
+                              child: const Icon(Icons.info_outline_rounded,
+                                  size: 18,
                                   color: Colors.white,
-                                  shape: BoxShape.circle,
+                                  semanticLabel: 'More Info'),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (resumable)
+                    Positioned(
+                      left: playLeft - (_playTarget - _playSize) / 2,
+                      bottom: 8 +
+                          (rowHeight - _playSize) / 2 -
+                          (_playTarget - _playSize) / 2,
+                      width: _playTarget,
+                      height: _playTarget,
+                      child: Tooltip(
+                        message: 'Resume',
+                        child: Material(
+                          type: MaterialType.transparency,
+                          child: InkWell(
+                            mouseCursor: WidgetStateMouseCursor.clickable,
+                            customBorder: const CircleBorder(),
+                            onTap: widget.onPlay,
+                            child: Center(
+                              // Starting (quickPlay): a loading ring round
+                              // the button; pressed again, it's given up.
+                              child: ValueListenableBuilder<String?>(
+                                valueListenable: quickPlayStarting,
+                                builder: (context, starting, button) => Stack(
+                                  alignment: Alignment.center,
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                    button!,
+                                    if (starting == widget.movie.storageKey)
+                                      const SizedBox.square(
+                                        dimension: _playSize + 10,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2.5,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                  ],
                                 ),
-                                child: const Icon(Icons.play_arrow_rounded,
-                                    size: 20, color: Colors.black),
+                                child: Container(
+                                  width: _playSize,
+                                  height: _playSize,
+                                  decoration: const BoxDecoration(
+                                    color: Colors.white,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(Icons.play_arrow_rounded,
+                                      size: 20, color: Colors.black),
+                                ),
                               ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-              ],
-            );
-          },
+                ],
+              );
+            },
+          ),
         ),
-      ),
-    );
+      );
+    });
 
     // If height is infinite (e.g. in GridView), we want the image to take available space
     // minus the text height.

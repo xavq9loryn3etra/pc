@@ -8,6 +8,10 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioTrack
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -119,6 +123,47 @@ class MainActivity : FlutterActivity() {
                     } catch (e: Exception) {
                         result.error("install_failed", e.message, null)
                     }
+                } else if (call.method == "displayModes") {
+                    // The screen's modes (size and refresh rate) and the one
+                    // in use: a TV can switch to one that fits the film's
+                    // frame rate (see DisplayRate).
+                    try {
+                        @Suppress("DEPRECATION")
+                        val display = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+                            this.display else windowManager.defaultDisplay
+                        if (display == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+                            result.success(null)
+                        } else {
+                            result.success(
+                                mapOf(
+                                    "current" to display.mode.modeId,
+                                    "modes" to display.supportedModes.map {
+                                        mapOf(
+                                            "id" to it.modeId,
+                                            "width" to it.physicalWidth,
+                                            "height" to it.physicalHeight,
+                                            "refreshRate" to it.refreshRate.toDouble()
+                                        )
+                                    }
+                                )
+                            )
+                        }
+                    } catch (e: Exception) {
+                        result.success(null)
+                    }
+                } else if (call.method == "setDisplayMode") {
+                    // 0: no preference (the TV's own mode again).
+                    val id = call.argument<Int>("id") ?: 0
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        runOnUiThread {
+                            window.attributes = window.attributes.apply {
+                                preferredDisplayModeId = id
+                            }
+                        }
+                    }
+                    result.success(null)
+                } else if (call.method == "passthroughFormats") {
+                    result.success(passthroughFormats())
                 } else {
                     result.notImplemented()
                 }
@@ -149,5 +194,52 @@ class MainActivity : FlutterActivity() {
                     receiver = null
                 }
             })
+    }
+
+    /// The surround formats the TV (or the soundbar or receiver on its
+    /// HDMI) takes as they are, for mpv's passthrough ("ac3", "dts"): mpv
+    /// sends them wrapped as IEC 61937 at 48 kHz, stereo, so that must be
+    /// accepted as well as the format itself. Dolby Digital Plus isn't
+    /// offered: it needs 192 kHz, which mpv's AudioTrack output caps at the
+    /// device's own rate.
+    private fun passthroughFormats(): List<String> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return emptyList()
+        val found = mutableListOf<String>()
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val attributes = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                    .build()
+                fun direct(encoding: Int, channels: Int) = AudioTrack.isDirectPlaybackSupported(
+                    AudioFormat.Builder()
+                        .setEncoding(encoding)
+                        .setSampleRate(48000)
+                        .setChannelMask(channels)
+                        .build(),
+                    attributes
+                )
+                fun format(encoding: Int) =
+                    direct(encoding, AudioFormat.CHANNEL_OUT_5POINT1) ||
+                        direct(encoding, AudioFormat.CHANNEL_OUT_STEREO)
+                if (!direct(AudioFormat.ENCODING_IEC61937, AudioFormat.CHANNEL_OUT_STEREO)) {
+                    return emptyList()
+                }
+                if (format(AudioFormat.ENCODING_AC3)) found.add("ac3")
+                if (format(AudioFormat.ENCODING_DTS)) found.add("dts")
+            } else {
+                // Before Android 10: what the HDMI output says it takes.
+                val plug = registerReceiver(null, IntentFilter(AudioManager.ACTION_HDMI_AUDIO_PLUG))
+                if (plug?.getIntExtra(AudioManager.EXTRA_AUDIO_PLUG_STATE, 0) != 1) {
+                    return emptyList()
+                }
+                val encodings = plug.getIntArrayExtra(AudioManager.EXTRA_ENCODINGS) ?: return emptyList()
+                if (encodings.contains(AudioFormat.ENCODING_AC3)) found.add("ac3")
+                if (encodings.contains(AudioFormat.ENCODING_DTS)) found.add("dts")
+            }
+        } catch (e: Exception) {
+            return emptyList()
+        }
+        return found
     }
 }

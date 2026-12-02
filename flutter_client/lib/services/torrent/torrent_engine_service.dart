@@ -9,6 +9,7 @@ import 'torrent_download_registry.dart';
 import 'torrent_paths.dart';
 import 'torrent_storage_service.dart';
 import 'warm_owners.dart';
+import '../tv_device.dart';
 
 class TorrentEngineService {
   static final TorrentEngineService _instance = TorrentEngineService._();
@@ -79,6 +80,13 @@ class TorrentEngineService {
         uploadRateLimit: _uploadLimitBytesPerSec ~/ 1024,
         responsiveMode: true,
       ));
+
+      // A weak TV (TvDevice.isLowMemory): half the engine's memory cache
+      // and a smaller disk write queue (no-op with an older engine build).
+      if (TvDevice.isLowMemory) {
+        print('[engine] low-memory mode: '
+            '${engine.setLowMemory(true) ? 'on' : 'not in this engine'}');
+      }
 
       _initialized = true;
       _initError = null;

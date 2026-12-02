@@ -96,4 +96,41 @@ void main() {
     expect(timing!.speed, closeTo(speed, 0.001));
     expect(timing.delay, closeTo(0, 0.05));
   });
+
+  group('offsetBetween (TV captions timed through a downloaded copy)', () {
+    // The Mentalist S2E6's built-in captions: all capitals, speaker names,
+    // lines run together; the downloaded copy's 3.2 s later.
+    const builtIn = [
+      SubtitleCue(240.0, 242.0, r"[Rigsby]\NSO WE GOT KIRBY HINES,"),
+      SubtitleCue(242.0, 244.5, r"29-YEAR-OLD LOCAL BOY,\NWELDER."),
+      SubtitleCue(244.5, 246.0, r"THAT'S PRETTY MUCH\NALL WE GOT."),
+      SubtitleCue(246.0, 249.0, r"LOCAL P.D. HAS STOMPED\NALL OVER THE CRIME SCENE,"),
+      SubtitleCue(249.0, 252.0, r"YOUR STANDARD BLUNT-FORCE TRAUMA\NTO THE BACK OF THE HEAD--"),
+    ];
+    const copy = [
+      SubtitleCue(243.2, 245.0, 'So we got Kirby Hines,'),
+      SubtitleCue(245.2, 247.0, '29-year-old local boy, welder.'),
+      SubtitleCue(247.7, 249.0, "That's pretty much all we got."),
+      SubtitleCue(249.2, 251.5, 'Local P.D. has stomped all over the crime scene,'),
+      SubtitleCue(252.2, 255.0, 'Your standard blunt-force trauma\nto the back of the head--'),
+    ];
+
+    test('the same lines: how far apart', () {
+      expect(SubtitleLineMatch.offsetBetween(builtIn, copy, 230, 260),
+          closeTo(-3.2, 0.01));
+    });
+
+    test('too few lines in the stretch: no answer', () {
+      expect(SubtitleLineMatch.offsetBetween(builtIn, copy, 230, 243), isNull);
+    });
+
+    test('lines that disagree: no answer', () {
+      final scattered = [
+        for (var i = 0; i < copy.length; i++)
+          SubtitleCue(copy[i].start + i * 7, copy[i].end + i * 7, copy[i].text),
+      ];
+      expect(SubtitleLineMatch.offsetBetween(builtIn, scattered, 230, 260),
+          isNull);
+    });
+  });
 }

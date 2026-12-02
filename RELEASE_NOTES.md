@@ -13,6 +13,14 @@ will notice. Keep each line short and free of technical words.
 - A new **middle or first** number (4.5.x → 4.6.0) is a big update: everyone
   older sees the full-screen update when they open the app.
 
+## 4.8.2
+- Subtitles are ready sooner after a film starts.
+- Subtitles that come inside the video are now checked too, and moved if they're out of time. Their sync button works as well.
+- On TVs, the screen switches to the film's own speed, so camera pans look smoother. Some TVs go dark for a moment as the film starts.
+- On TVs with a soundbar or receiver, Dolby Digital and DTS sound goes straight to it, for the full surround.
+- TVs with little memory have more room to spare while a film plays.
+- Posters take less memory, so scrolling is smoother on older phones.
+
 ## 4.8.1
 - In Search and Ask, a tap on the page or a swipe up or down puts the keyboard away, so the buttons at the bottom show again.
 

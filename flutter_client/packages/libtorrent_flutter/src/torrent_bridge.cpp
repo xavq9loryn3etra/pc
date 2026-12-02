@@ -159,6 +159,11 @@ static void tb_log_init() {
 static thread_local std::string g_last_error;
 static void set_err(const std::string& s) { g_last_error = s; }
 
+// The most piece bytes a stream keeps in memory (see TorrCache::
+// max_held_bytes): 64 MB, or 32 MB on a device with little memory (see
+// lt_set_low_memory). Pieces past it are read back from disk.
+static std::atomic<int64_t> g_ram_cache_cap{64LL * 1024 * 1024};
+
 // ── file extension checks ───────────────────────────────────────────────────────
 static bool is_streamable(const std::string& name) {
     static const char* exts[] = {
@@ -677,7 +682,7 @@ struct TorrCache {
     int64_t  held_bytes = 0;
 
     int64_t max_held_bytes() const {
-        return std::max<int64_t>(4 * piece_length, 64LL * 1024 * 1024);
+        return std::max<int64_t>(4 * piece_length, g_ram_cache_cap.load());
     }
 
     // Frees piece [p]'s buffer. Caller holds lru_mu.
@@ -4247,6 +4252,21 @@ TORRENT_API void lt_set_metered(lt_session_t session, int metered) {
             sw->metered = metered != 0;
         }
         sw->apply_upload_policy();
+    } LT_CATCH_VOID
+}
+
+TORRENT_API void lt_set_low_memory(lt_session_t session, int low) {
+    if (!session) return;
+    auto* sw = to_sw(session);
+    try {
+        // Half the memory cache, and a quarter of the disk write queue
+        // (which only fills in bursts, right after a seek): a TV with 1.5 GB
+        // switched itself off when the app used too much.
+        g_ram_cache_cap.store(low ? 32LL * 1024 * 1024 : 64LL * 1024 * 1024);
+        lt::settings_pack sp;
+        sp.set_int(lt::settings_pack::max_queued_disk_bytes,
+                   low ? 16 * 1024 * 1024 : 64 * 1024 * 1024);
+        sw->session.apply_settings(sp);
     } LT_CATCH_VOID
 }
 

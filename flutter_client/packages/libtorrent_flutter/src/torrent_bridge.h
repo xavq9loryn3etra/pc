@@ -224,6 +224,10 @@ TORRENT_API void lt_set_upload_limit(lt_session_t session, int bytes_per_sec);
 // 0 = back to the normal settings.
 TORRENT_API void lt_set_metered(lt_session_t session, int metered);
 
+// 1 = a device with little memory (a weak TV): a 32 MB memory cache per
+// stream (not 64 MB) and a 16 MB disk write queue (not 64 MB); 0 = normal.
+TORRENT_API void lt_set_low_memory(lt_session_t session, int low);
+
 // Stops torrent `id`'s streams, pauses it, writes its resume data, and removes
 // it from the session WITHOUT deleting its files. Then shrinks what's kept on
 // disk: in file `file_index`, only bytes [keep_from, end of file) are kept;

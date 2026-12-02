@@ -8,8 +8,19 @@
   "ios": {
     "min_required_version": "4.3.7"
   },
-  "latest_version": "4.8.1",
+  "latest_version": "4.8.2",
   "release_notes": [
+    {
+      "version": "4.8.2",
+      "notes": [
+        "Subtitles are ready sooner after a film starts.",
+        "Subtitles that come inside the video are now checked too, and moved if they're out of time. Their sync button works as well.",
+        "On TVs, the screen switches to the film's own speed, so camera pans look smoother. Some TVs go dark for a moment as the film starts.",
+        "On TVs with a soundbar or receiver, Dolby Digital and DTS sound goes straight to it, for the full surround.",
+        "TVs with little memory have more room to spare while a film plays.",
+        "Posters take less memory, so scrolling is smoother on older phones."
+      ]
+    },
     {
       "version": "4.8.1",
       "notes": [
@@ -42,12 +53,6 @@
       "version": "4.7.4",
       "notes": [
         "The Ask logo is back to the plain popcorn, now with crisp, clean edges on every screen."
-      ]
-    },
-    {
-      "version": "4.7.3",
-      "notes": [
-        "A sharper Ask logo with a friendly little face, on the Ask page and its button."
       ]
     }
   ]

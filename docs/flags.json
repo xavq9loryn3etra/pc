@@ -8,8 +8,14 @@
   "ios": {
     "min_required_version": "4.3.7"
   },
-  "latest_version": "4.8.0",
+  "latest_version": "4.8.1",
   "release_notes": [
+    {
+      "version": "4.8.1",
+      "notes": [
+        "In Search and Ask, a tap on the page or a swipe up or down puts the keyboard away, so the buttons at the bottom show again."
+      ]
+    },
     {
       "version": "4.8.0",
       "notes": [
@@ -42,13 +48,6 @@
       "version": "4.7.3",
       "notes": [
         "A sharper Ask logo with a friendly little face, on the Ask page and its button."
-      ]
-    },
-    {
-      "version": "4.7.2",
-      "notes": [
-        "On a Mac, double-click the film (or press F) to watch it full screen, like on Windows. Double-clicking no longer skips ahead.",
-        "Behind-the-scenes improvements that help us find and fix problems faster."
       ]
     }
   ]

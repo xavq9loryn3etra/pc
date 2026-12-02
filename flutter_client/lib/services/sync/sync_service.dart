@@ -176,7 +176,8 @@ class SyncService {
 
   GoogleLink _link() {
     final link = GoogleLink.forThisDevice();
-    if (link == null) throw const SyncException(SyncProblem.other, 'not set up');
+    if (link == null)
+      throw const SyncException(SyncProblem.other, 'not set up');
     return link;
   }
 
@@ -187,7 +188,8 @@ class SyncService {
     status.value = SyncStatus(
       on: on,
       email: prefs.getString(_emailKey),
-      lastSynced: last == null ? null : DateTime.fromMillisecondsSinceEpoch(last),
+      lastSynced:
+          last == null ? null : DateTime.fromMillisecondsSinceEpoch(last),
       removedCount: _removalCount(prefs),
       asking: on ? _readAsking(prefs) : null,
     );
@@ -205,7 +207,8 @@ class SyncService {
       final json = jsonDecode(raw) as Map<String, dynamic>;
       final at = DateTime.fromMillisecondsSinceEpoch(json['at'] as int);
       // Undo is offered for a week, as long as the copy is kept.
-      if (DateTime.now().difference(at) > const Duration(days: SyncSnapshots.undoDays)) {
+      if (DateTime.now().difference(at) >
+          const Duration(days: SyncSnapshots.undoDays)) {
         return 0;
       }
       return json['count'] as int;
@@ -254,7 +257,13 @@ class SyncService {
 
     final prefs = await SharedPreferences.getInstance();
     // Possibly another account: everything there is read afresh.
-    for (final key in [_seenKey, _hashKey, _pageIdKey, _askingKey, _clearedKey]) {
+    for (final key in [
+      _seenKey,
+      _hashKey,
+      _pageIdKey,
+      _askingKey,
+      _clearedKey
+    ]) {
       await prefs.remove(key);
     }
     // A deletion before this sign-in isn't news here.
@@ -262,8 +271,8 @@ class SyncService {
       await prefs.setInt(_clearedKey, account.data.clearedAt!);
     }
     if (ask) {
-      await prefs.setString(
-          _askingKey, jsonEncode({'list': extra.list, 'history': extra.history}));
+      await prefs.setString(_askingKey,
+          jsonEncode({'list': extra.list, 'history': extra.history}));
     }
     if (email != null) await prefs.setString(_emailKey, email);
     await prefs.setInt(_signedInKey, SyncLedger().now());
@@ -308,7 +317,9 @@ class SyncService {
   /// this returns false, unless [evenIfUnsaved].
   Future<bool> signOut({bool evenIfUnsaved = false}) async {
     final s = status.value;
-    if (s.on && s.asking == null && SyncLedger().generation != _syncedGeneration) {
+    if (s.on &&
+        s.asking == null &&
+        SyncLedger().generation != _syncedGeneration) {
       await syncNow(userAsked: true);
       final problem = status.value.problem;
       final unsaved = SyncLedger().generation != _syncedGeneration ||
@@ -340,8 +351,15 @@ class SyncService {
     _store = null;
     final prefs = await SharedPreferences.getInstance();
     for (final key in [
-      _onKey, _emailKey, _pageIdKey, _lastKey, _signedInKey, _seenKey,
-      _hashKey, _askingKey, _clearedKey,
+      _onKey,
+      _emailKey,
+      _pageIdKey,
+      _lastKey,
+      _signedInKey,
+      _seenKey,
+      _hashKey,
+      _askingKey,
+      _clearedKey,
     ]) {
       await prefs.remove(key);
     }
@@ -386,7 +404,8 @@ class SyncService {
       await prefs.remove(_removalKey);
       await SyncSnapshots.dropBeforeRemoval();
       _syncedGeneration = ledger.generation;
-      status.value = status.value.copyWith(removedCount: 0, problem: () => null);
+      status.value =
+          status.value.copyWith(removedCount: 0, problem: () => null);
     } finally {
       _holding = false;
     }
@@ -414,7 +433,8 @@ class SyncService {
     // few seconds while playing: gathered up.
     if (section == 'list' || section == 'settings') {
       final at = _timerAt;
-      if (_timer == null || at == null ||
+      if (_timer == null ||
+          at == null ||
           at.isAfter(DateTime.now().add(_afterListChange))) {
         _schedule(_afterListChange);
       }
@@ -434,7 +454,8 @@ class SyncService {
   void onResume() {
     if (!status.value.on) return;
     final last = _lastAttempt;
-    if (last == null || DateTime.now().difference(last) > const Duration(minutes: 1)) {
+    if (last == null ||
+        DateTime.now().difference(last) > const Duration(minutes: 1)) {
       _schedule(const Duration(seconds: 2));
     }
   }
@@ -466,6 +487,17 @@ class SyncService {
   void onTabSwitch() {
     if (!status.value.on) return;
     unawaited(syncNow());
+  }
+
+  /// Once the sync running now, or about to (the one started at launch),
+  /// is done: what other devices changed is in by then. Right away when
+  /// sync is off or nothing's on its way.
+  Future<void> settled() {
+    if (!status.value.on) return Future.value();
+    final running = _running;
+    if (running != null) return running;
+    if (_timer != null) return syncNow();
+    return Future.value();
   }
 
   /// The app went to the background: what changed goes out now, while it
@@ -517,7 +549,8 @@ class SyncService {
       final prefs = await SharedPreferences.getInstance();
       final now = DateTime.now();
       await prefs.setInt(_lastKey, now.millisecondsSinceEpoch);
-      status.value = status.value.copyWith(lastSynced: now, problem: () => problem);
+      status.value =
+          status.value.copyWith(lastSynced: now, problem: () => problem);
     } on SyncException catch (e) {
       debugPrint('Sync stopped: $e');
       _failed(e.problem, '$e', userAsked: userAsked);
@@ -652,8 +685,12 @@ class SyncService {
         status.value = status.value.copyWith(removedCount: 0);
         _notices.add('Your synced lists were deleted from another device.');
       } else if (big) {
-        await prefs.setString(_removalKey,
-            jsonEncode({'count': removed, 'at': DateTime.now().millisecondsSinceEpoch}));
+        await prefs.setString(
+            _removalKey,
+            jsonEncode({
+              'count': removed,
+              'at': DateTime.now().millisecondsSinceEpoch
+            }));
         status.value = status.value.copyWith(removedCount: removed);
         _notices.add('Another device removed $removed titles. To bring them '
             'back, go to Settings › Sync.');
@@ -669,7 +706,9 @@ class SyncService {
 
     // This device's page: saved only when it changed.
     final page = await _pageToSave(prefs);
-    final hash = sha1.convert(utf8.encode(SyncData.canonicalJson(page.toJson()))).toString();
+    final hash = sha1
+        .convert(utf8.encode(SyncData.canonicalJson(page.toJson())))
+        .toString();
     if (mine == null || prefs.getString(_hashKey) != hash) {
       final saved = await _savePage(store, page, myName, mine);
       await prefs.setString(_hashKey, hash);
@@ -709,7 +748,8 @@ class SyncService {
   /// This device's lists as its page, with when the account's data was
   /// last deleted, so that goes on to every device.
   Future<SyncData> _pageToSave(SharedPreferences prefs) async {
-    final page = SyncData.merge([await SyncBridge.gather()], now: SyncLedger().now());
+    final page =
+        SyncData.merge([await SyncBridge.gather()], now: SyncLedger().now());
     page.clearedAt = prefs.getInt(_clearedKey);
     return page;
   }
@@ -758,7 +798,8 @@ class SyncService {
     for (final e in fresh.entries) {
       // A newer app's page is read again each time, so this one keeps
       // knowing to hold off.
-      if (e.value.format <= SyncData.currentFormat) seen[e.key.id] = e.key.version;
+      if (e.value.format <= SyncData.currentFormat)
+        seen[e.key.id] = e.key.version;
     }
     final ids = files.map((f) => f.id).toSet();
     final saved = prefs.getString(_pageIdKey);
@@ -771,8 +812,8 @@ class SyncService {
     if (have != null) return have;
     const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
     final r = Random.secure();
-    final id = String.fromCharCodes(
-        Iterable.generate(16, (_) => chars.codeUnitAt(r.nextInt(chars.length))));
+    final id = String.fromCharCodes(Iterable.generate(
+        16, (_) => chars.codeUnitAt(r.nextInt(chars.length))));
     await prefs.setString(_deviceKey, id);
     return id;
   }

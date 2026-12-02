@@ -141,41 +141,53 @@ class _ReleaseNotesBoxState extends State<ReleaseNotesBox> {
       onNotification: (n) => _onMetrics(n.metrics),
       child: NotificationListener<ScrollNotification>(
         onNotification: (n) => _onMetrics(n.metrics),
-        child: Scrollbar(
-          controller: _scroll,
-          thumbVisibility: _scrollable,
-          radius: const Radius.circular(4),
-          child: SingleChildScrollView(
+        // The bar keeps clear of the screen's edges (status bar, the
+        // phone's buttons) unless told: in a panel mid-screen that left it
+        // almost no room to move, so it seemed stuck while the notes
+        // scrolled (owner, 2 Dec 2026).
+        child: MediaQuery.removePadding(
+          context: context,
+          removeTop: true,
+          removeBottom: true,
+          removeLeft: true,
+          removeRight: true,
+          child: Scrollbar(
             controller: _scroll,
-            child: content,
+            thumbVisibility: _scrollable,
+            radius: const Radius.circular(4),
+            child: SingleChildScrollView(
+              controller: _scroll,
+              child: content,
+            ),
           ),
         ),
       ),
     );
 
-    // More above or below: that edge fades out.
-    if (_scrollable) {
-      scroller = ShaderMask(
-        blendMode: BlendMode.dstIn,
-        shaderCallback: (rect) => LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            _atStart ? Colors.black : Colors.transparent,
-            Colors.black,
-            Colors.black,
-            _atEnd ? Colors.black : Colors.transparent,
-          ],
-          stops: [
-            0,
-            (_fade / rect.height).clamp(0.0, 0.5),
-            (1 - _fade / rect.height).clamp(0.5, 1.0),
-            1,
-          ],
-        ).createShader(rect),
-        child: scroller,
-      );
-    }
+    // More above or below: that edge fades out. Always wrapped, the fade
+    // just off when it all fits: wrapping it only once it turned out to
+    // scroll made the scroller anew, and its bar then stayed put while the
+    // notes moved (owner, 2 Dec 2026).
+    scroller = ShaderMask(
+      blendMode: BlendMode.dstIn,
+      shaderCallback: (rect) => LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          !_scrollable || _atStart ? Colors.black : Colors.transparent,
+          Colors.black,
+          Colors.black,
+          !_scrollable || _atEnd ? Colors.black : Colors.transparent,
+        ],
+        stops: [
+          0,
+          (_fade / rect.height).clamp(0.0, 0.5),
+          (1 - _fade / rect.height).clamp(0.5, 1.0),
+          1,
+        ],
+      ).createShader(rect),
+      child: scroller,
+    );
 
     return ConstrainedBox(
       // As wide as the button under it (StatusPrimaryButton).

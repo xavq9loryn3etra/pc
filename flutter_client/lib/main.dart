@@ -38,6 +38,7 @@ import 'services/sync/sync_service.dart';
 import 'services/movie_tab_service.dart';
 import 'widgets/floating_bottom_nav_bar.dart' show BottomNavTab;
 import 'services/tmdb_service.dart';
+import 'services/ask_suggestions.dart';
 import 'services/deep_link_service.dart';
 import 'services/feature_flags_service.dart';
 import 'services/gemini_key_service.dart';
@@ -173,6 +174,11 @@ void main() async {
   // loaded. Its first sync starts at once, in the background, while the
   // splash plays, so Home usually opens with the lists up to date.
   await _initStep('SyncService', SyncService().init);
+  // Ask's four suggestions, new each day: made in the background while
+  // the splash plays (after the sync above brings in another device's, if
+  // it made today's already).
+  await _initStep('AskSuggestions', AskSuggestions().init);
+  unawaited(AskSuggestions().refresh());
   // A TV or a computer: Home stays open, the app's seldom put away — a
   // quiet check every few minutes while it's on screen.
   if (TvDevice.isTv || Platform.isWindows || Platform.isMacOS) {
@@ -389,6 +395,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     }
     if (state == AppLifecycleState.resumed) {
       SyncService().onResume();
+      // A new day since: Ask's suggestions for it.
+      unawaited(AskSuggestions().refresh());
       // At most once a day per show (NewEpisodeWatch.checkEvery).
       NewEpisodeWatch().checkSoon();
     }

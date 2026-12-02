@@ -103,8 +103,7 @@ class _ModeSelectorScreenState extends State<ModeSelectorScreen> {
         precacheImage(_blurredImageFor(item), context, onError: (_, __) {}),
         // A logo that fails to load just falls back to the text title.
         if (item.logoUrl != null)
-          precacheImage(_logoFor(item.logoUrl!), context,
-              onError: (_, __) {}),
+          precacheImage(_logoFor(item.logoUrl!), context, onError: (_, __) {}),
         // Full-size pictures: a little longer to arrive.
       ]).timeout(const Duration(seconds: 12));
     } catch (_) {
@@ -124,8 +123,8 @@ class _ModeSelectorScreenState extends State<ModeSelectorScreen> {
       // last time's, which are on the device.
       _pending = null;
       final at = _fallback.indexWhere((i) => i.imageUrl == _current?.imageUrl);
-      _timer = Timer(Duration.zero,
-          () => _show(_fallback, (at + 1) % _fallback.length));
+      _timer = Timer(
+          Duration.zero, () => _show(_fallback, (at + 1) % _fallback.length));
       return;
     }
     _timer = Timer(loaded ? _slideDuration : Duration.zero, _next);
@@ -241,8 +240,8 @@ class _ModeSelectorScreenState extends State<ModeSelectorScreen> {
       // As wide as its modes need (it was sized for three: with Popcorn
       // and Ramen alone, mostly empty on a wide window).
       child: ConstrainedBox(
-        constraints: BoxConstraints(
-            maxWidth: AppModeService.modes.length * 180.0 + 48),
+        constraints:
+            BoxConstraints(maxWidth: AppModeService.modes.length * 180.0 + 48),
         child: ClipRRect(
           borderRadius: radius,
           child: Stack(
@@ -321,8 +320,9 @@ class _ModeSelectorScreenState extends State<ModeSelectorScreen> {
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 32),
                   child: SizedBox(
-                    // Up-to-80px logo + subtitle
-                    height: 128,
+                    // The logo (up to 80 tall, more on a big screen) and
+                    // the subtitle.
+                    height: 48 + 80 * _HeroCaption.scaleFor(screenSize),
                     child: AnimatedSwitcher(
                       duration: const Duration(milliseconds: 500),
                       transitionBuilder: (child, animation) => FadeTransition(
@@ -369,15 +369,22 @@ class _HeroCaption extends StatelessWidget {
 
   const _HeroCaption({super.key, required this.item});
 
+  /// How much bigger the logo is on a wide window or a tablet than on a
+  /// phone: with the window's height, up to 1.75 times (owner, 2 Dec 2026:
+  /// it looked tiny full screen on a PC).
+  static double scaleFor(Size screen) =>
+      screen.width >= 900 ? (screen.height / 650).clamp(1.0, 1.75) : 1.0;
+
   @override
   Widget build(BuildContext context) {
+    final scale = scaleFor(MediaQuery.sizeOf(context));
     final title = Text(
       item.title,
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
       textAlign: TextAlign.center,
-      style: const TextStyle(
-        fontSize: 30,
+      style: TextStyle(
+        fontSize: 30 * scale,
         height: 1.1,
         fontWeight: FontWeight.w800,
         color: Colors.white,
@@ -390,7 +397,8 @@ class _HeroCaption extends StatelessWidget {
       children: [
         if (item.logoUrl != null)
           ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 260, maxHeight: 80),
+            constraints:
+                BoxConstraints(maxWidth: 260 * scale, maxHeight: 80 * scale),
             child: Image(
               image: _titleLogo(context, item.logoUrl!),
               fit: BoxFit.contain,

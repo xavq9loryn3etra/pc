@@ -296,10 +296,9 @@ class _SyncRow extends StatelessWidget {
         title: 'Sync',
         onTap: () => openSettingsPage(context, const SyncSettingsScreen()),
         trailing: SettingsChevron(
+          // Never red (owner, 2 Dec 2026): what needs doing is said on
+          // the Sync page.
           value: s.on ? (s.asking != null ? 'Waiting' : 'On') : 'Off',
-          valueColor: s.on && syncShowsProblem(s)
-              ? const Color(0xFFFF8A80)
-              : Colors.white54,
         ),
       ),
     );

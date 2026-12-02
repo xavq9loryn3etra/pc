@@ -204,6 +204,130 @@ Reply with JSON only, no markdown:
         'Lots of people are asking right now. Try again in a minute.');
   }
 
+  static const _dailyInstructions =
+      '''You write the four example requests shown under the question on Popcorn Ask, a page where people describe what they feel like watching and get suggestions. Each is something a viewer might type, and tapping one asks it.
+Write two sets of four:
+"popcorn": for movies and TV series that aren't anime. Never anime, documentaries, making-ofs, stand-up specials, concert films, or talk, news or reality TV.
+"ramen": for anime only (Japanese animated series and films). Never fan edits.
+Make the four in each set different from each other: mix a mood or occasion, a genre with a twist ("a short, mind-bending sci-fi series"), "Something like" a well-known title, and a country or language of film (Korean, Malayalam, Spanish, Japanese...). Now and then fit one to today's date (given below): the day of the week or a well-known holiday near it. Never weather or seasons. Nothing adult.
+Each at most 38 characters, in English, written plainly: starts with a capital letter, no full stop at the end, no quotes, no emoji, no dashes (— or –).
+Don't repeat yesterday's (given below), or come close to them.
+Reply with JSON only, no markdown: {"popcorn": ["...", "...", "...", "..."], "ramen": ["...", "...", "...", "..."]}''';
+
+  /// Four example requests each for Popcorn and Ramen, fresh for today
+  /// (AskSuggestions), different from [yesterday]'s. Null when there's no
+  /// key or no model gave four good ones for each.
+  Future<({List<String> popcorn, List<String> ramen})?> dailyExamples({
+    List<String> yesterday = const [],
+  }) async {
+    if (!available) return null;
+    final today = DateTime.now();
+    const days = [
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Saturday',
+      'Sunday'
+    ];
+    for (final model in _models) {
+      final resting = _restingUntil[model];
+      if (resting != null && DateTime.now().isBefore(resting)) continue;
+      try {
+        final response = await _dio.post(
+          'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent',
+          options: Options(
+            headers: {'x-goog-api-key': _key},
+            sendTimeout: const Duration(seconds: 15),
+            receiveTimeout: const Duration(seconds: 90),
+          ),
+          data: {
+            'systemInstruction': {
+              'parts': [
+                {'text': _dailyInstructions}
+              ]
+            },
+            'contents': [
+              {
+                'role': 'user',
+                'parts': [
+                  {
+                    'text': 'Today is ${days[today.weekday - 1]} '
+                        '${today.toIso8601String().substring(0, 10)}.\n'
+                        "Yesterday's: ${jsonEncode(yesterday)}"
+                  }
+                ]
+              }
+            ],
+            'generationConfig': {
+              'temperature': 1.0,
+              'responseMimeType': 'application/json',
+            },
+          },
+        );
+        final parts = (response.data['candidates'] as List?)
+            ?.firstOrNull?['content']?['parts'] as List?;
+        final text = parts
+            ?.where((p) => p['thought'] != true)
+            .map((p) => p['text'] ?? '')
+            .join();
+        if (text == null) continue;
+        final examples = parseDailyExamples(text);
+        if (examples != null) return examples;
+      } on DioException catch (e) {
+        _restingUntil[model] = DateTime.now().add(e.response?.statusCode == 429
+            ? const Duration(minutes: 1)
+            : const Duration(seconds: 20));
+      } catch (_) {
+        // A reply that isn't the JSON asked for: the next model may do
+        // better.
+      }
+    }
+    return null;
+  }
+
+  /// The model's JSON for [dailyExamples] as two lists of four, tidied
+  /// (quotes, a full stop at the end, dashes); null unless both sets have
+  /// four that fit on a pill.
+  @visibleForTesting
+  static ({List<String> popcorn, List<String> ramen})? parseDailyExamples(
+      String reply) {
+    final start = reply.indexOf('{');
+    final end = reply.lastIndexOf('}');
+    if (start < 0 || end <= start) return null;
+    final Object? json;
+    try {
+      json = jsonDecode(reply.substring(start, end + 1));
+    } on FormatException {
+      return null;
+    }
+    if (json is! Map) return null;
+    List<String>? four(Object? raw) {
+      if (raw is! List) return null;
+      final out = <String>[];
+      for (final item in raw) {
+        if (item is! String) continue;
+        var text = item
+            .replaceAll(RegExp(r'\s*[—–]\s*'), ', ')
+            .replaceAll(RegExp('["“”]'), '')
+            .replaceAll(RegExp(r'\s+'), ' ')
+            .trim();
+        text = text.replaceAll(RegExp(r'[.!]+$'), '').trim();
+        if (text.isEmpty || text.length > 48) continue;
+        text = text[0].toUpperCase() + text.substring(1);
+        if (!out.contains(text)) out.add(text);
+        if (out.length == 4) return out;
+      }
+      return null;
+    }
+
+    final popcorn = four(json['popcorn']);
+    final ramen = four(json['ramen']);
+    if (popcorn == null || ramen == null) return null;
+    return (popcorn: popcorn, ramen: ramen);
+  }
+
   // The model's reply text, or null if it gave none.
   Future<String?> _ask(
     String model,

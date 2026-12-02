@@ -13,6 +13,13 @@ will notice. Keep each line short and free of technical words.
 - A new **middle or first** number (4.5.x → 4.6.0) is a big update: everyone
   older sees the full-screen update when they open the app.
 
+## 4.8.0
+- Ask has four fresh suggestions every day, made with your Gemini key and the same on all your devices.
+- In Ask, your question moves to the top while the answer is on its way.
+- The note under each Ask answer now shows the Ask logo.
+- The film's logo on the start screen is bigger on large screens.
+- The notes on the update page scroll smoothly from top to bottom.
+
 ## 4.7.5
 - Updates download more reliably: if the download gets stuck, it carries on from where it stopped instead of failing.
 - The update button now fills all the way when the download is done.

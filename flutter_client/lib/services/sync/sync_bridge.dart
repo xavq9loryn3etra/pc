@@ -1,5 +1,6 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../ask_suggestions.dart';
 import '../audio_language_service.dart';
 import '../gemini_key_service.dart';
 import '../new_episode_watch.dart';
@@ -25,11 +26,13 @@ class SyncBridge {
   static const _leftOutOfList = {'description', 'trailer_url'};
 
   /// The settings synced (all text): the subtitle language, each title's
-  /// audio language, the Gemini key, and the copy each title and episode
-  /// last played (and in which language).
+  /// audio language, the Gemini key, Ask's suggestions for the day
+  /// (AskSuggestions), and the copy each title and episode last played (and
+  /// in which language).
   static bool isSyncedSetting(String key) =>
       key == subtitleLangKey ||
       key == GeminiKeyService.prefsKey ||
+      key == AskSuggestions.prefsKey ||
       key.startsWith(AudioLanguageService.keyPrefix) ||
       LastPlayedTorrents.prefixes.any(key.startsWith);
 
@@ -195,7 +198,8 @@ class SyncBridge {
     // the same on every device.
     final list = live['list']!
       ..sort((a, b) {
-        final byTime = SyncData.timeOf(b.value).compareTo(SyncData.timeOf(a.value));
+        final byTime =
+            SyncData.timeOf(b.value).compareTo(SyncData.timeOf(a.value));
         return byTime != 0 ? byTime : a.key.compareTo(b.key);
       });
 
@@ -235,7 +239,8 @@ class SyncBridge {
     await _applySettings(merged, replace: replace);
   }
 
-  static Future<void> _applySettings(SyncData merged, {required bool replace}) async {
+  static Future<void> _applySettings(SyncData merged,
+      {required bool replace}) async {
     final prefs = await SharedPreferences.getInstance();
     final keep = <String, String>{
       for (final e in merged.live('settings'))
@@ -273,7 +278,8 @@ class SyncBridge {
           e.key == GeminiKeyService.prefsKey) {
         continue;
       }
-      if (prefs.getString(e.key) != e.value) await prefs.setString(e.key, e.value);
+      if (prefs.getString(e.key) != e.value)
+        await prefs.setString(e.key, e.value);
     }
     for (final key in drop) {
       if (key.startsWith(AudioLanguageService.keyPrefix) ||

@@ -12,11 +12,11 @@ import 'package:flutter/rendering.dart'
 import '../enums/app_mode.dart';
 import '../models/movie.dart';
 import '../services/ai_service.dart';
+import '../services/ask_suggestions.dart';
 import '../services/tv_device.dart';
 import '../services/gemini_key_service.dart';
 import '../widgets/gemini_key_form.dart';
 import '../services/movie_tab_service.dart';
-import '../theme/iridescent.dart';
 import '../widgets/ask_orb.dart';
 import '../widgets/floating_bottom_nav_bar.dart';
 import '../widgets/glass_blur.dart';
@@ -25,7 +25,6 @@ import '../services/app_mode_service.dart';
 import '../widgets/movie_poster.dart';
 import '../widgets/screen_scaffold.dart';
 import 'details_screen.dart';
-import '../widgets/app_icon.dart';
 
 /// One question asked on [AskScreen], and its answer once it's in.
 class _Turn {
@@ -99,8 +98,13 @@ class _AskScreenState extends State<AskScreen> {
     'A Studio Ghibli film for tonight',
   ];
 
+  // The day's four from Gemini (AskSuggestions), read each time the page
+  // is opened: one already open keeps what it showed. Null: the fixed
+  // four above (no key, or none made yet).
+  List<String>? _daily;
+
   List<String> get _examplesHere =>
-      widget.mode == AppMode.anime ? _animeExamples : _examples;
+      _daily ?? (widget.mode == AppMode.anime ? _animeExamples : _examples);
 
   // What the shimmer says while a question's answered: a different one
   // from the last each time.
@@ -140,10 +144,15 @@ class _AskScreenState extends State<AskScreen> {
   // The entrance on Ask's first opening. Selecting the field, and the
   // line round it, are the bar's own (see GlassTextBar).
   void _onTab() {
-    if (!mounted || _presented) return;
+    if (!mounted) return;
     if (MovieTabService().currentTab.value != BottomNavTab.ai) return;
     if (AppModeService().currentMode.value != widget.mode) return;
-    setState(() => _presented = true);
+    final daily = AskSuggestions().forMode(widget.mode);
+    if (_presented && listEquals(daily, _daily)) return;
+    setState(() {
+      _presented = true;
+      _daily = daily;
+    });
   }
 
   // How far down the screen the content starts, under the title.
@@ -162,6 +171,13 @@ class _AskScreenState extends State<AskScreen> {
   // conversation for it to get there, when there's too little below it.
   _Turn? _pinned;
   double _room = 0;
+
+  // The room the list was last laid out with. Its scroll extent includes
+  // that one, not [_room] if that's changed since: two fits in one frame
+  // each read the extent against a room it didn't have yet, and fought,
+  // the room swinging every frame and the question never reaching the top
+  // (4.7.5, owner, 2 Dec 2026).
+  double _laidRoom = 0;
 
   // The newest question, for the room: after the answer is in, and after
   // the user's finger has let go of it (_pinned is null then), the room
@@ -256,7 +272,7 @@ class _AskScreenState extends State<AskScreen> {
     final top = _topOf(turn);
     if (top == null) return false;
     final position = _scroll.position;
-    final room = math.max(0.0, top - (position.maxScrollExtent - _room));
+    final room = math.max(0.0, top - (position.maxScrollExtent - _laidRoom));
     if ((room - _room).abs() <= 1) return false;
     setState(() => _room = room);
     return true;
@@ -309,14 +325,14 @@ class _AskScreenState extends State<AskScreen> {
     if (!_scroll.hasClients) return;
     final position = _scroll.position;
     _awayFromEnd.value = _turns.isNotEmpty &&
-        position.pixels < position.maxScrollExtent - _room - 120;
+        position.pixels < position.maxScrollExtent - _laidRoom - 120;
   }
 
   // Down to the end of the conversation, just above the field.
   void _toEnd() {
     final position = _scroll.position;
     _scroll.animateTo(
-      math.max(0.0, position.maxScrollExtent - _room),
+      math.max(0.0, position.maxScrollExtent - _laidRoom),
       duration: const Duration(milliseconds: 450),
       curve: Curves.easeOutCubic,
     );
@@ -466,6 +482,9 @@ class _AskScreenState extends State<AskScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // The room the list is about to be laid out with: what its scroll
+    // extent includes from the next layout on (see _fitRoom).
+    _laidRoom = _room;
     // The keyboard covers the bottom nav bar, which isn't moved up with
     // this tab's content; the field then sits just above the keyboard.
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
@@ -724,32 +743,16 @@ class _AskScreenState extends State<AskScreen> {
     );
   }
 
-  // A quiet word that answers can be wrong, after Ask's name on a little
-  // badge of the app icon's colours.
+  // A quiet word that answers can be wrong, after Ask's own logo (the
+  // popcorn and "ask", as on the page's title and the Ask button), on
+  // nothing (owner, 2 Dec 2026: no badge behind it).
   Widget _disclaimer() {
-    const silver = Color(0xFFE3E5EA);
     return Row(
       children: [
-        CustomPaint(
-          painter: const _BadgePainter(),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(6, 3, 9, 3),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const AppIcon(size: 13, color: silver),
-                const SizedBox(width: 4),
-                const Text(
-                  'Ask',
-                  style: TextStyle(
-                    color: silver,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ),
+        SvgPicture.asset(
+          'assets/ask-logo.svg',
+          height: 14,
+          colorFilter: const ColorFilter.mode(Colors.white70, BlendMode.srcIn),
         ),
         const SizedBox(width: 6),
         const Flexible(
@@ -1058,31 +1061,6 @@ class _Appear extends StatelessWidget {
       ),
     );
   }
-}
-
-/// The disclaimer's badge: a pill of the app icon's colours (see
-/// AppIridescence), faint enough for its silver text, with a brighter edge.
-class _BadgePainter extends CustomPainter {
-  const _BadgePainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    final pill = RRect.fromRectAndRadius(rect, Radius.circular(size.height));
-    canvas.drawRRect(
-      pill,
-      Paint()..shader = AppIridescence.sweep(rect, opacity: 0.22),
-    );
-    canvas.drawRRect(
-      pill.deflate(0.5),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..shader = AppIridescence.sweep(rect, opacity: 0.6),
-    );
-  }
-
-  @override
-  bool shouldRepaint(_BadgePainter old) => false;
 }
 
 // The app's colours, as on Ask's button (see FloatingBottomNavBar):

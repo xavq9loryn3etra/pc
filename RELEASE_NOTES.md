@@ -13,6 +13,12 @@ will notice. Keep each line short and free of technical words.
 - A new **middle or first** number (4.5.x → 4.6.0) is a big update: everyone
   older sees the full-screen update when they open the app.
 
+## 4.7.5
+- Updates download more reliably: if the download gets stuck, it carries on from where it stopped instead of failing.
+- The update button now fills all the way when the download is done.
+- Films and episodes start sooner on mobile data too: Popcorn gets a small head start (about 6 MB) on what you're likely to play next, as it already did on Wi-Fi. The "Download ahead" switch in Settings is gone.
+- Ask no longer leaves a big empty space under an answer to scroll into.
+
 ## 4.7.4
 - The Ask logo is back to the plain popcorn, now with crisp, clean edges on every screen.
 

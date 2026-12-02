@@ -42,7 +42,6 @@ import 'services/deep_link_service.dart';
 import 'services/feature_flags_service.dart';
 import 'services/gemini_key_service.dart';
 import 'services/torrent/built_in_subtitles.dart';
-import 'services/torrent/download_ahead_settings.dart';
 import 'services/torrent/torrent_engine_service.dart';
 import 'services/torrent/torrent_storage_service.dart';
 import 'services/trending_service.dart';
@@ -166,7 +165,6 @@ void main() async {
   await _initStep('AppModeService', AppModeService().init);
   await _initStep('FeatureFlagsService', FeatureFlagsService().init);
   await _initStep('VisualEffectsService', VisualEffectsService().init);
-  await _initStep('DownloadAheadSettings', DownloadAheadSettings().init);
   await _initStep('GeminiKeyService', GeminiKeyService().init);
   // Which copies have subtitles built in, and the subtitle language, for
   // ranking copies (StreamResolver).
@@ -643,27 +641,27 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           // Tells the glass's tints (glassTint) when it's plain: black.
           child: PlainGlassScope(
             child: BackdropGroup(
-            backdropKey: _backdropKey,
-            // On a TV, the ring around whatever the remote has selected.
-            // On a TV, laid out at laptop-window proportions (see
-            // TvScreenScale), with the ring drawn at the TV's own size.
-            child: TvFocusRing(
-              child: TvScreenScale(
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    if (themed != null) themed,
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 350),
-                      child: _isOffline
-                          ? const NoInternetOverlay()
-                          : const SizedBox.shrink(),
-                    ),
-                  ],
+              backdropKey: _backdropKey,
+              // On a TV, the ring around whatever the remote has selected.
+              // On a TV, laid out at laptop-window proportions (see
+              // TvScreenScale), with the ring drawn at the TV's own size.
+              child: TvFocusRing(
+                child: TvScreenScale(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (themed != null) themed,
+                      AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 350),
+                        child: _isOffline
+                            ? const NoInternetOverlay()
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
           ),
         );
       },

@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:libtorrent_flutter/libtorrent_flutter.dart';
-import 'download_ahead_settings.dart';
 import 'free_space.dart';
 import 'torrent_download_registry.dart';
 import 'torrent_paths.dart';
@@ -136,8 +135,7 @@ class TorrentEngineService {
       }
     }
 
-    _stateSaveTimer =
-        Timer.periodic(const Duration(minutes: 3), (_) => save());
+    _stateSaveTimer = Timer.periodic(const Duration(minutes: 3), (_) => save());
     _lifecycle = AppLifecycleListener(onHide: save);
   }
 
@@ -462,9 +460,9 @@ class TorrentEngineService {
   // startStream takes one over instead of opening its own.
   final Map<int, StreamInfo> _warmStreams = {};
 
-  /// How much a head start downloads on mobile data, when the user allows
-  /// it at all (DownloadAheadSettings): enough to cut most of the wait,
-  /// little enough not to matter.
+  /// How much a head start downloads on mobile data (always, since the
+  /// owner's 2 Dec 2026 call; it used to be a switch in Settings): enough to
+  /// cut most of the wait, little enough not to matter.
   static const int _mobileHeadStartBytes = 6 * 1024 * 1024;
 
   /// How much a head start reads at the resume position: the player starts
@@ -498,8 +496,8 @@ class TorrentEngineService {
   /// (how far in it was left, 0–1), from there — so Play starts at once,
   /// rather than after the 10–20s it takes the people sharing it to let a
   /// newcomer download at speed. That's some 20–30 MB; on mobile data it's
-  /// ~6 MB if the user allows it (DownloadAheadSettings), and otherwise
-  /// stops at the metadata (a few KB). Does nothing if a target is already
+  /// ~6 MB; on a connection it
+  /// can't tell, it stops at the metadata (a few KB). Does nothing if a target is already
   /// added (resuming from this session's download, or already warm).
   Future<void> warmUp(List<WarmTarget> targets, {double? resumeAt}) async {
     if (targets.isEmpty) return;
@@ -541,9 +539,7 @@ class TorrentEngineService {
       if (_streaming.contains(id) || !_warming.contains(key)) return;
       final network = await _network();
       if (_streaming.contains(id) || !_warming.contains(key)) return;
-      final mobileAllowed = network == _Network.mobile &&
-          DownloadAheadSettings().onMobileData.value;
-      if (network == _Network.unmetered || mobileAllowed) {
+      if (network == _Network.unmetered || network == _Network.mobile) {
         _prebuffer(id, target.fileIndex,
             resumeAt: resumeAt, small: network == _Network.mobile);
       } else {
@@ -587,8 +583,8 @@ class TorrentEngineService {
       final files = engine.getFiles(id);
       if (files.isEmpty) return;
       final index = fileIndex ?? _findLargestVideoFile(files);
-      final file = files.firstWhere((f) => f.index == index,
-          orElse: () => files.first);
+      final file =
+          files.firstWhere((f) => f.index == index, orElse: () => files.first);
       // Barely started (under 2%): the start of the file covers it, and
       // gets the full preload.
       final resuming = resumeAt != null && resumeAt > 0.02 && resumeAt < 0.95;
@@ -686,7 +682,9 @@ class TorrentEngineService {
     var checkingNetwork = false;
     Timer.periodic(const Duration(milliseconds: 500), (timer) async {
       final t = engine.torrents[id];
-      if (t == null || _streaming.contains(id) || !_warmStreams.containsKey(id)) {
+      if (t == null ||
+          _streaming.contains(id) ||
+          !_warmStreams.containsKey(id)) {
         timer.cancel();
         _liftCap(id);
       } else if (t.totalDone - from >= bytes) {
@@ -981,7 +979,8 @@ class TorrentEngineService {
         } catch (_) {}
         return;
       }
-      print('[trim] $key: ${kept < 0 ? 'released, not trimmed' : '${kept ~/ (1 << 20)} MB kept'}');
+      print(
+          '[trim] $key: ${kept < 0 ? 'released, not trimmed' : '${kept ~/ (1 << 20)} MB kept'}');
       // Out of the session but not trimmed (-1): its files and resume data
       // are as a pause leaves them; playing it again adds it afresh.
       if (kept < 0) return;

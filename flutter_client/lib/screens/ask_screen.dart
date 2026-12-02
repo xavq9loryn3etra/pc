@@ -155,14 +155,21 @@ class _AskScreenState extends State<AskScreen> {
 
   // On a TV the field's at the top, under the nav bar: the keyboard comes
   // up over the bottom of the screen, and hid it there.
-  bool get _fieldOnTop =>
-      TvDevice.isTv && SideColumnScope.inColumn(context);
+  bool get _fieldOnTop => TvDevice.isTv && SideColumnScope.inColumn(context);
 
   // The newest question, held just under the title while it's answered:
   // its answer then comes in below it. And the room left under the
   // conversation for it to get there, when there's too little below it.
   _Turn? _pinned;
   double _room = 0;
+
+  // The newest question, for the room: after the answer is in, and after
+  // the user's finger has let go of it (_pinned is null then), the room
+  // still follows the conversation's height, so it never leaves more than
+  // that question needs to reach the top. It was left as it was before
+  // the answer came in, and then the answer sat above a screenful of
+  // nothing (owner's screenshot, 2 Dec 2026).
+  _Turn? _roomFor;
 
   // No new question till the last answer's in and has made its entrance
   // (the words, then the posters); then [_unlock] rebuilds.
@@ -240,22 +247,49 @@ class _AskScreenState extends State<AskScreen> {
     });
   }
 
+  /// Makes just the room needed under the conversation for the [_roomFor]
+  /// question to reach the top; true if it changed (the list is laid out
+  /// again with it).
+  bool _fitRoom() {
+    final turn = _roomFor;
+    if (turn == null) return false;
+    final top = _topOf(turn);
+    if (top == null) return false;
+    final position = _scroll.position;
+    final room = math.max(0.0, top - (position.maxScrollExtent - _room));
+    if ((room - _room).abs() <= 1) return false;
+    setState(() => _room = room);
+    return true;
+  }
+
+  // One [_fitRoom] after the next layout, whenever the conversation's
+  // height changed. Separate from [_queueHold], so it never turns a held
+  // question's glide to the top into a jump.
+  bool _fitQueued = false;
+
+  void _queueFitRoom() {
+    if (_roomFor == null || _fitQueued) return;
+    _fitQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _fitQueued = false;
+      if (mounted && _scroll.hasClients) _fitRoom();
+    });
+  }
+
   /// Makes just the room needed under the conversation for the [_pinned]
   /// question to reach the top, then — unless [scroll] is false — takes it
   /// there, once the list's laid out with that room.
   void _hold({required bool animate, bool scroll = true}) {
     final turn = _pinned;
     if (turn == null) return;
-    final top = _topOf(turn);
-    if (top == null) return;
-    final position = _scroll.position;
-    final room = math.max(0.0, top - (position.maxScrollExtent - _room));
-    if ((room - _room).abs() > 1) {
-      setState(() => _room = room);
+    if (_fitRoom()) {
       if (scroll) _queueHold(animate: animate);
       return;
     }
     if (!scroll) return;
+    final top = _topOf(turn);
+    if (top == null) return;
+    final position = _scroll.position;
     final to = top.clamp(0.0, position.maxScrollExtent);
     animate
         ? _scroll.animateTo(
@@ -336,6 +370,7 @@ class _AskScreenState extends State<AskScreen> {
     setState(() {
       _turns.add(turn);
       _pinned = turn;
+      _roomFor = turn;
     });
     // Up to the top, the shimmer saying it's looking under it.
     _queueHold(animate: true);
@@ -380,7 +415,7 @@ class _AskScreenState extends State<AskScreen> {
     // The answer comes in below the question, where it is; the room under
     // it shrinks to what's still needed. Then it's let go of.
     _afterLayout(() {
-      _hold(animate: false, scroll: false);
+      _fitRoom();
       _pinned = null;
     });
   }
@@ -395,6 +430,7 @@ class _AskScreenState extends State<AskScreen> {
     setState(() {
       _turns.clear();
       _pinned = null;
+      _roomFor = null;
       _room = 0;
       _lockedUntil = DateTime(0);
       _fromBottom = null;
@@ -574,6 +610,7 @@ class _AskScreenState extends State<AskScreen> {
       child: NotificationListener<ScrollMetricsNotification>(
         // The conversation grew or shrank under a still list.
         onNotification: (_) {
+          _queueFitRoom();
           _updateAway();
           return false;
         },
@@ -879,42 +916,42 @@ class _AskScreenState extends State<AskScreen> {
   /// the title last, at the foot of the screen (see _content).
   Widget _intro({bool upsideDown = false}) {
     final parts = <Widget>[
-        // One after another, as the glow blooms.
-        const _Appear(
-          delay: Duration(milliseconds: 150),
-          child: Text(
-            'What are we watching?',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 26,
-              fontWeight: FontWeight.w700,
-              height: 1.2,
+      // One after another, as the glow blooms.
+      const _Appear(
+        delay: Duration(milliseconds: 150),
+        child: Text(
+          'What are we watching?',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 26,
+            fontWeight: FontWeight.w700,
+            height: 1.2,
+          ),
+        ),
+      ),
+      const SizedBox(height: 8),
+      const _Appear(
+        delay: Duration(milliseconds: 260),
+        child: Text(
+          "Tell me the vibe, the occasion or a show you loved, and I'll "
+          'find you something great.',
+          style: TextStyle(color: Colors.white60, fontSize: 15, height: 1.4),
+        ),
+      ),
+      const SizedBox(height: 22),
+      // One under the other, each as wide as its words.
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final (i, example) in _examplesHere.indexed) ...[
+            if (i > 0) const SizedBox(height: 10),
+            _Appear(
+              delay: Duration(milliseconds: 380 + 70 * i),
+              child: _ExamplePill(text: example, onTap: () => _ask(example)),
             ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        const _Appear(
-          delay: Duration(milliseconds: 260),
-          child: Text(
-            "Tell me the vibe, the occasion or a show you loved, and I'll "
-            'find you something great.',
-            style: TextStyle(color: Colors.white60, fontSize: 15, height: 1.4),
-          ),
-        ),
-        const SizedBox(height: 22),
-        // One under the other, each as wide as its words.
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final (i, example) in _examplesHere.indexed) ...[
-              if (i > 0) const SizedBox(height: 10),
-              _Appear(
-                delay: Duration(milliseconds: 380 + 70 * i),
-                child: _ExamplePill(text: example, onTap: () => _ask(example)),
-              ),
-            ],
           ],
-        ),
+        ],
+      ),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

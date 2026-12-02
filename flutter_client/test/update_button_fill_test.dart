@@ -23,4 +23,24 @@ void main() {
     final box = tester.getSize(find.byWidget(fill.first));
     expect(box.width, closeTo(200, 1));
   });
+
+  testWidgets('a finished download fills the whole button', (tester) async {
+    await tester.pumpWidget(const MaterialApp(
+      home: Scaffold(
+        body: Center(
+          child: SizedBox(
+            width: 400,
+            child: StatusPrimaryButton(
+                label: 'Installing…', onPressed: null, progress: 1),
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    final fill = tester
+        .widgetList<ColoredBox>(find.byType(ColoredBox))
+        .where((b) => b.color == Colors.white);
+    final box = tester.getSize(find.byWidget(fill.first));
+    expect(box.width, 400);
+  });
 }

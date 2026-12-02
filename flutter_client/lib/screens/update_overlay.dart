@@ -115,6 +115,11 @@ class _UpdateOverlayState extends State<UpdateOverlay>
       );
       _downloaded = file;
       if (!mounted) return;
+      // The button shows itself full before moving on: its fill glides
+      // (300 ms) and would otherwise be cut off short of the end.
+      setState(() => _progress = 1);
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      if (!mounted) return;
       await _install();
     } catch (e) {
       debugPrint('Update download failed: $e');
@@ -130,8 +135,8 @@ class _UpdateOverlayState extends State<UpdateOverlay>
       return;
     }
     if (!mounted) return;
-    setState(() =>
-        _step = Platform.isWindows ? _Step.installing : _Step.install);
+    setState(
+        () => _step = Platform.isWindows ? _Step.installing : _Step.install);
     try {
       await UpdateInstaller.install(file);
     } catch (e) {
@@ -143,8 +148,7 @@ class _UpdateOverlayState extends State<UpdateOverlay>
   /// Back from Settings: once allowed, straight on to installing.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed ||
-        _step != _Step.needsPermission) {
+    if (state != AppLifecycleState.resumed || _step != _Step.needsPermission) {
       return;
     }
     UpdateInstaller.canInstall().then((allowed) {
@@ -215,8 +219,13 @@ class _UpdateOverlayState extends State<UpdateOverlay>
               child: StatusPrimaryButton(
                 label: step.label,
                 onPressed: step.onPressed,
-                // Downloading: the button fills as it goes.
-                progress: _step == _Step.downloading ? _progress : null,
+                // Downloading: the button fills as it goes. Installing
+                // (Windows) keeps it full, not the dimmer idle button.
+                progress: switch (_step) {
+                  _Step.downloading => _progress,
+                  _Step.installing => 1,
+                  _ => null,
+                },
               ),
             ),
     );
@@ -273,7 +282,8 @@ class _UpdateOverlayState extends State<UpdateOverlay>
       _Step.ready => (label: 'Update Now', onPressed: _update, note: null),
       // The progress is in the button's label.
       _Step.downloading => (
-          label: 'Downloading… ${(_progress * 100).round()}%',
+          // Rounded down: "100%" only once it's all there.
+          label: 'Downloading… ${(_progress * 100).floor()}%',
           onPressed: null,
           note: null,
         ),

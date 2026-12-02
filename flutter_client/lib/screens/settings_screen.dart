@@ -6,11 +6,8 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 import '../services/app_mode_service.dart';
 import '../services/app_update_service.dart';
-import '../services/feature_flags_service.dart';
 import '../services/gemini_key_service.dart';
 import '../services/sync/sync_service.dart';
-import '../services/torrent/download_ahead_settings.dart';
-import '../services/tv_device.dart';
 import '../services/visual_effects_service.dart';
 import '../widgets/floating_bottom_nav_bar.dart';
 import '../widgets/glass_blur.dart' show GlassSwitch, kGlassEdge;
@@ -37,18 +34,9 @@ class SettingsScreen extends StatelessWidget {
         return ListenableBuilder(
           listenable: Listenable.merge([
             AppModeService().currentMode,
-            FeatureFlagsService().hidePlayback,
             AppUpdateService().waiting,
           ]),
           builder: (context, _) {
-            // Playback's one setting is about mobile data: phones and
-            // tablets only — a computer or a TV is on Wi-Fi or a cable,
-            // where the head start always downloads.
-            final showStorage =
-                AppModeService().currentMode.value.isVideo &&
-                    !FeatureFlagsService().hidePlayback.value &&
-                    !isComputer &&
-                    !TvDevice.isTv;
             final showSync = SyncService().available;
             final update = AppUpdateService().waiting.value;
 
@@ -90,26 +78,9 @@ class SettingsScreen extends StatelessWidget {
                         child: ModeSwitchRow(),
                       ),
                     ],
-                    if (showStorage) ...[
-                      SettingsSectionLabel(
-                        'PLAYBACK',
-                        topPadding: AppModeService.canSwitchMode ||
-                                update != null
-                            ? 24
-                            : 8,
-                      ),
-                      const SettingsGroup(
-                        footnote: 'Gets a head start of about 6 MB on what '
-                            "you'll likely play, so it starts sooner. On Wi-Fi "
-                            'it always does.',
-                        children: [_DownloadAheadRow()],
-                      ),
-                    ],
                     SettingsSectionLabel(
                       'GOOGLE',
-                      topPadding: AppModeService.canSwitchMode ||
-                              showStorage ||
-                              update != null
+                      topPadding: AppModeService.canSwitchMode || update != null
                           ? 24
                           : 8,
                     ),
@@ -395,23 +366,6 @@ class _AppVersionLabel extends StatelessWidget {
           },
         ),
       ),
-    );
-  }
-}
-
-/// "Download ahead on mobile data": lets the head start download a few MB
-/// of what's likely to be played next on mobile data too (see
-/// DownloadAheadSettings) — on Wi-Fi it always does.
-class _DownloadAheadRow extends StatelessWidget {
-  const _DownloadAheadRow();
-
-  @override
-  Widget build(BuildContext context) {
-    return SettingsSwitchRow(
-      icon: Icons.downloading_rounded,
-      title: 'Download ahead on mobile data',
-      value: DownloadAheadSettings().onMobileData,
-      onChanged: DownloadAheadSettings().setOnMobileData,
     );
   }
 }

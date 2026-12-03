@@ -382,7 +382,12 @@ class _MoviePosterState extends State<MoviePoster> {
                         type: MaterialType.transparency,
                         child: InkWell(
                           customBorder: const CircleBorder(),
-                          onTap: widget.onTap,
+                          // The card's menu (More Info, Remove from
+                          // Continue Watching), as a long press opens it
+                          // on a phone (owner, 3 Dec 2026); its page
+                          // where there's no menu.
+                          onTap:
+                              widget.onMenu != null ? _openMenu : widget.onTap,
                           child: Center(
                             child: Container(
                               width: _playSize,

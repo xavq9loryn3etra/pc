@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'floating_bottom_nav_bar.dart' show windowIsWide;
 import 'glass_blur.dart';
+import 'tv_focus.dart';
 
 /// One row of a card's menu (see [showCardMenu]).
 class CardMenuAction {
@@ -211,7 +212,9 @@ class _CardMenuLayer extends StatelessWidget {
                 // Flutter's yellow underline showed under "S1 · E1".
                 child: Material(
                   type: MaterialType.transparency,
-                  child: preview,
+                  // Only shown: on a TV the remote mustn't land on its
+                  // buttons (play, "i") behind the menu.
+                  child: ExcludeFocus(child: preview),
                 ),
               ),
             ),
@@ -228,7 +231,15 @@ class _CardMenuLayer extends StatelessWidget {
             animation: curved,
             origin: origin,
             reduceMotion: reduceMotion,
-            child: _MenuPanel(actions: actions),
+            // On a TV, the remote starts on the first row (the "i" on a
+            // Continue Watching card opens it: owner, 3 Dec 2026); Back
+            // closes it.
+            child: TvAutoSelect(
+              child: TvRingRadius(
+                radius: 10,
+                child: _MenuPanel(actions: actions),
+              ),
+            ),
           ),
         ),
       ],

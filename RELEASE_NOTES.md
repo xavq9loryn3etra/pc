@@ -13,8 +13,13 @@ will notice. Keep each line short and free of technical words.
 - A new **middle or first** number (4.5.x → 4.6.0) is a big update: everyone
   older sees the full-screen update when they open the app.
 
-## 4.8.3
+## 4.9.0
 - Subtitles get in time much sooner, also when you carry on watching partway through an episode, where they sometimes never got in time before.
+- Films with surround sound now get their subtitles in time on phones too.
+- On a computer, a click on the film pauses it straight away, and clicks no longer get missed when the mouse moves a little.
+- Continue Watching shows the play button on the next episode too, even before you start it.
+- On TVs, the "i" button on a Continue Watching card lets you open the title or remove it from the row.
+- The subtitle list starts with Off and Sinhala, then every other language from A to Z.
 
 ## 4.8.2
 - Subtitles are ready sooner after a film starts.

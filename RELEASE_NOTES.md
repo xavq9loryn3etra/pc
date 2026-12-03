@@ -13,6 +13,12 @@ will notice. Keep each line short and free of technical words.
 - A new **middle or first** number (4.5.x → 4.6.0) is a big update: everyone
   older sees the full-screen update when they open the app.
 
+## 4.9.1
+- With subtitles on, Popcorn now prefers a copy of the film that has subtitles made for it, so they get in time sooner and more often.
+- Subtitles no longer give up after the first couple of minutes, and "Syncing subtitles…" stays on screen until they're ready.
+- The home slideshow shows a film's logo again after a moment's trouble loading it.
+- The player's buttons sit a little lower, with even space above and below.
+
 ## 4.9.0
 - Subtitles get in time much sooner, also when you carry on watching partway through an episode, where they sometimes never got in time before.
 - Films with surround sound now get their subtitles in time on phones too.

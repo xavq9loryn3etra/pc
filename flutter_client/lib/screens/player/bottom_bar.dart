@@ -6,7 +6,11 @@ extension _PlayerBottomBar on _PlayerScreenState {
           required EdgeInsets safe,
           required bool nextEpisodePlayable}) =>
       Positioned(
-        bottom: (wide ? 24 : 16) + MediaQuery.of(context).padding.bottom,
+        // The buttons' gap to the bottom edge the same as theirs to the
+        // progress line above (owner, 3 Dec 2026): the play button's 48
+        // (40) row is 2 (3) taller than the buttons, and the line sits
+        // 14 (12.5) above the row's top, so 16 (15) either side.
+        bottom: (wide ? 14 : 12) + MediaQuery.of(context).padding.bottom,
         left: (wide ? 32 : 24) + safe.left,
         right: (wide ? 32 : 24) + safe.right,
         child: Listener(

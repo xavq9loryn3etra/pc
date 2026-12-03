@@ -13,6 +13,9 @@ will notice. Keep each line short and free of technical words.
 - A new **middle or first** number (4.5.x → 4.6.0) is a big update: everyone
   older sees the full-screen update when they open the app.
 
+## 4.9.2
+- On Windows with two screens, Popcorn no longer gets smaller each time it opens and then stops opening at all. It opens where you left it, at the same size.
+
 ## 4.9.1
 - With subtitles on, Popcorn now prefers a copy of the film that has subtitles made for it, so they get in time sooner and more often.
 - Subtitles no longer give up after the first couple of minutes, and "Syncing subtitles…" stays on screen until they're ready.

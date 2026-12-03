@@ -38,6 +38,23 @@ static int g_active_window_count = 0;
 // window_full_screen.dart), whose bounds are the screen's, not the window's;
 // or not shown yet (being created and put back where it was), which would
 // overwrite what was saved before it's been read.
+// The smallest window kept, in logical pixels: a little under the app's
+// own minimum (WindowFullScreen.minimumWindowSize, 480 × 600), so a window
+// that's at it passes after rounding.
+constexpr int kMinKeptWidth = 440;
+constexpr int kMinKeptHeight = 540;
+
+// Whether |rect| (physical pixels) is on a screen and big enough to come
+// back to: a window too small has no room to draw, so it never shows
+// (Flutter shows it at its first frame) and every launch after is stuck.
+bool UsablePlacement(const RECT& rect) {
+  HMONITOR monitor = MonitorFromRect(&rect, MONITOR_DEFAULTTONULL);
+  if (!monitor) return false;
+  const double scale = FlutterDesktopGetDpiForMonitor(monitor) / 96.0;
+  return rect.right - rect.left >= kMinKeptWidth * scale &&
+         rect.bottom - rect.top >= kMinKeptHeight * scale;
+}
+
 void SavePlacement(HWND hwnd) {
   if (!hwnd || !IsWindowVisible(hwnd) ||
       !(GetWindowLongPtr(hwnd, GWL_STYLE) & WS_CAPTION)) {
@@ -46,6 +63,7 @@ void SavePlacement(HWND hwnd) {
   WINDOWPLACEMENT placement{};
   placement.length = sizeof(placement);
   if (!GetWindowPlacement(hwnd, &placement)) return;
+  if (!UsablePlacement(placement.rcNormalPosition)) return;
   // Minimized on closing: it comes back as it was before that.
   if (placement.showCmd == SW_SHOWMINIMIZED || placement.showCmd == SW_MINIMIZE) {
     placement.showCmd = (placement.flags & WPF_RESTORETOMAXIMIZED)
@@ -56,23 +74,16 @@ void SavePlacement(HWND hwnd) {
                  REG_BINARY, &placement, sizeof(placement));
 }
 
-// Puts |hwnd| back where it was last time, still hidden. Returns whether it
-// was maximized then (it's shown so), or false if nothing was saved.
-// Windows moves it onto a screen if its old spot is off them all now (a
-// monitor unplugged).
-bool RestorePlacement(HWND hwnd, bool* maximized) {
-  WINDOWPLACEMENT placement{};
-  DWORD size = sizeof(placement);
-  if (RegGetValue(HKEY_CURRENT_USER, kPlacementRegKey, kPlacementRegValue,
-                  RRF_RT_REG_BINARY, nullptr, &placement,
-                  &size) != ERROR_SUCCESS ||
-      size != sizeof(placement) || placement.length != sizeof(placement)) {
-    return false;
-  }
-  *maximized = placement.showCmd == SW_SHOWMAXIMIZED;
-  placement.showCmd = SW_HIDE;
-  placement.flags = 0;
-  return SetWindowPlacement(hwnd, &placement) != 0;
+// Where the window was last time, if it was saved and is still usable (on
+// a screen now, and big enough).
+bool LoadPlacement(WINDOWPLACEMENT* placement) {
+  DWORD size = sizeof(*placement);
+  return RegGetValue(HKEY_CURRENT_USER, kPlacementRegKey, kPlacementRegValue,
+                     RRF_RT_REG_BINARY, nullptr, placement,
+                     &size) == ERROR_SUCCESS &&
+         size == sizeof(*placement) &&
+         placement->length == sizeof(*placement) &&
+         UsablePlacement(placement->rcNormalPosition);
 }
 
 using EnableNonClientDpiScaling = BOOL __stdcall(HWND hwnd);
@@ -174,17 +185,36 @@ bool Win32Window::Create(const std::wstring& title,
   const wchar_t* window_class =
       WindowClassRegistrar::GetInstance()->GetWindowClass();
 
-  const POINT target_point = {static_cast<LONG>(origin.x),
-                              static_cast<LONG>(origin.y)};
-  HMONITOR monitor = MonitorFromPoint(target_point, MONITOR_DEFAULTTONEAREST);
-  UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
-  double scale_factor = dpi / 96.0;
+  // Where it was last time, if anywhere ([origin] and [size] the first
+  // time). It's made there, at that size in pixels, on that screen: made
+  // on the main screen and then moved, it changed screens, so Windows
+  // rescaled it whenever their scaling differed (125% and 100% on the
+  // owner's PC: 20% smaller at every launch on the second screen, until
+  // too small to draw in, and then it never showed: 3 Dec 2026).
+  WINDOWPLACEMENT saved{};
+  const bool restore = LoadPlacement(&saved);
+  int x, y, width, height;
+  if (restore) {
+    const RECT& rect = saved.rcNormalPosition;
+    x = rect.left;
+    y = rect.top;
+    width = rect.right - rect.left;
+    height = rect.bottom - rect.top;
+  } else {
+    const POINT target_point = {static_cast<LONG>(origin.x),
+                                static_cast<LONG>(origin.y)};
+    HMONITOR monitor =
+        MonitorFromPoint(target_point, MONITOR_DEFAULTTONEAREST);
+    const double scale_factor = FlutterDesktopGetDpiForMonitor(monitor) / 96.0;
+    x = Scale(origin.x, scale_factor);
+    y = Scale(origin.y, scale_factor);
+    width = Scale(size.width, scale_factor);
+    height = Scale(size.height, scale_factor);
+  }
 
-  HWND window = CreateWindow(
-      window_class, title.c_str(), WS_OVERLAPPEDWINDOW,
-      Scale(origin.x, scale_factor), Scale(origin.y, scale_factor),
-      Scale(size.width, scale_factor), Scale(size.height, scale_factor),
-      nullptr, nullptr, GetModuleHandle(nullptr), this);
+  HWND window = CreateWindow(window_class, title.c_str(), WS_OVERLAPPEDWINDOW,
+                             x, y, width, height, nullptr, nullptr,
+                             GetModuleHandle(nullptr), this);
 
   if (!window) {
     return false;
@@ -192,8 +222,14 @@ bool Win32Window::Create(const std::wstring& title,
 
   UpdateTheme(window);
 
-  // Where it was last time, if anywhere ([origin] and [size] the first time).
-  RestorePlacement(window, &show_maximized_);
+  if (restore) {
+    // Already on its screen; this settles the rest exactly (whether it
+    // was maximized, and the size it goes back to from that), still hidden.
+    show_maximized_ = saved.showCmd == SW_SHOWMAXIMIZED;
+    saved.showCmd = SW_HIDE;
+    saved.flags = 0;
+    SetWindowPlacement(window, &saved);
+  }
 
   return OnCreate();
 }

@@ -8,8 +8,17 @@
   "ios": {
     "min_required_version": "4.3.7"
   },
-  "latest_version": "4.9.0",
+  "latest_version": "4.9.1",
   "release_notes": [
+    {
+      "version": "4.9.1",
+      "notes": [
+        "With subtitles on, Popcorn now prefers a copy of the film that has subtitles made for it, so they get in time sooner and more often.",
+        "Subtitles no longer give up after the first couple of minutes, and \"Syncing subtitles…\" stays on screen until they're ready.",
+        "The home slideshow shows a film's logo again after a moment's trouble loading it.",
+        "The player's buttons sit a little lower, with even space above and below."
+      ]
+    },
     {
       "version": "4.9.0",
       "notes": [
@@ -49,15 +58,6 @@
         "The update page opens more smoothly, and its posters stand straight.",
         "When sync needs you (for example to sign in again), the Settings button shows a small red dot and the Sync row says Error.",
         "On phones, the back button takes you to Home first, then a second press leaves the app."
-      ]
-    },
-    {
-      "version": "4.7.5",
-      "notes": [
-        "Updates download more reliably: if the download gets stuck, it carries on from where it stopped instead of failing.",
-        "The update button now fills all the way when the download is done.",
-        "Films and episodes start sooner on mobile data too: Popcorn gets a small head start (about 6 MB) on what you're likely to play next, as it already did on Wi-Fi. The \"Download ahead\" switch in Settings is gone.",
-        "Ask no longer leaves a big empty space under an answer to scroll into."
       ]
     }
   ]

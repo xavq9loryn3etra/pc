@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../models/movie.dart';
@@ -420,17 +419,12 @@ class _HeroCarouselState extends State<HeroCarousel>
             _sync();
           },
           child: ScrollConfiguration(
-            // Swiped with a mouse too, on a computer.
+            // (Swiped with a mouse too, on a computer, through
+            // MouseDragScroll: taking the mouse here, the slides took it
+            // after 1 px, eating clicks on their buttons.)
             behavior: ScrollConfiguration.of(context).copyWith(
               scrollbars: false,
               overscroll: false,
-              dragDevices: const {
-                PointerDeviceKind.touch,
-                PointerDeviceKind.mouse,
-                PointerDeviceKind.stylus,
-                PointerDeviceKind.invertedStylus,
-                PointerDeviceKind.trackpad,
-              },
             ),
             child: PageView.builder(
               controller: _pages,

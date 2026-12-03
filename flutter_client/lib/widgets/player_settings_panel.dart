@@ -140,6 +140,10 @@ class PlayerSettingsPanel extends StatefulWidget {
 
 class _PlayerSettingsPanelState extends State<PlayerSettingsPanel>
     with SingleTickerProviderStateMixin {
+  /// The subtitle language listed first, under Off. (Later, a setting:
+  /// the viewer's own language, Sinhala here — see AGENTS.md's to-do.)
+  static const _firstLanguage = 'Sinhala';
+
   late final AnimationController _slideController;
   late final Animation<double> _fadeAnimation;
   late final Animation<double> _scaleAnimation;
@@ -601,14 +605,21 @@ class _PlayerSettingsPanelState extends State<PlayerSettingsPanel>
         languages.putIfAbsent(language, () => track);
       }
     }
+    // Off, then Sinhala (its own subtitles, or made from English), then
+    // the rest in alphabetical order (owner, 3 Dec 2026).
+    final names = languages.keys.toList()
+      ..sort((a, b) {
+        if (a == _firstLanguage) return -1;
+        if (b == _firstLanguage) return 1;
+        return a.toLowerCase().compareTo(b.toLowerCase());
+      });
     final rows = [
       _buildRow(
         title: 'Off',
         trailing: selected == null ? _check : null,
         onTap: () => widget.onSubtitleSelected(null),
       ),
-      for (final entry in languages.entries)
-        _subtitleRow(entry.value, entry.key),
+      for (final name in names) _subtitleRow(languages[name]!, name),
     ];
     return ListView(
       key: const ValueKey('subtitles'),

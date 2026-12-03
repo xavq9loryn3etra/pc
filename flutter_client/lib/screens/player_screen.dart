@@ -201,6 +201,11 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   Timer? _controlsTimer;
   Timer? _screenTapTimer;
+
+  /// When a click on the video last played or paused it at once (a
+  /// computer: see _onScreenTap) — undone if it turns out to be a
+  /// double-click's first.
+  DateTime? _clickPlayPausedAt;
   DateTime? _controlsPointerAt;
 
   // A TV remote (see _onTvKey): the player itself, selected while none of
@@ -1326,8 +1331,10 @@ class _PlayerScreenState extends State<PlayerScreen>
                             ? null
                             : (isForward) {
                                 // The double tap's first tap already scheduled a
-                                // pause.
+                                // pause (or, on a computer's touchscreen, made
+                                // it: undone).
                                 _screenTapTimer?.cancel();
+                                _undoClickPlayPause();
                                 if (isForward) {
                                   _skipForward();
                                 } else {
@@ -1337,9 +1344,11 @@ class _PlayerScreenState extends State<PlayerScreen>
                         doubleTapIsClick: WindowFullScreen.isMac,
                         onDoubleClick: WindowFullScreen.supported
                             ? () {
-                                // The double-click's first click already scheduled
-                                // a pause or the controls.
+                                // The double-click's first click already played
+                                // or paused (undone: it goes on as it was) or
+                                // scheduled the controls.
                                 _screenTapTimer?.cancel();
+                                _undoClickPlayPause();
                                 // Not in the controls' strip, where clicks do
                                 // nothing (see _inBottomBand), nor on a button.
                                 if (_lastTapInBottomBand ||

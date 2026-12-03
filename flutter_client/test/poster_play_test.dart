@@ -59,9 +59,21 @@ void main() {
     expect(circle.left - poster.left, 8);
   });
 
-  testWidgets('no play button when not started, watched, or not asked for',
+  testWidgets(
+      'not started yet (a series moved on to its next episode): '
+      'the play button and an empty bar', (tester) async {
+    for (final progress in [null, 0.0]) {
+      final r = await pump(tester, progress, tapPlay: true);
+      expect(r.plays, 1);
+      final bar = find.byWidgetPredicate((w) =>
+          w is FractionallySizedBox && w.widthFactor == 0.0);
+      expect(bar, findsOneWidget);
+    }
+  });
+
+  testWidgets('no play button when watched, or not asked for',
       (tester) async {
-    await pump(tester, null);
+    await pump(tester, null, withPlay: false);
     expect(find.byTooltip('Resume'), findsNothing);
     await pump(tester, 0.97);
     expect(find.byTooltip('Resume'), findsNothing);

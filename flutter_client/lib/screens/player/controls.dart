@@ -214,10 +214,31 @@ extension _PlayerControls on _PlayerScreenState {
     final width = MediaQuery.of(context).size.width;
     final inMiddle = position.dx > width / 3 && position.dx < width * 2 / 3;
     _screenTapTimer?.cancel();
+    // A computer (and the iPad app on a Mac): plays or pauses at once, as
+    // on YouTube — not a third of a second later, which felt like a click
+    // that hadn't registered (owner, 3 Dec 2026). A double-click that
+    // follows plays or pauses it back before going full screen
+    // (_undoClickPlayPause).
+    if (WindowFullScreen.supported && (isComputer || inMiddle)) {
+      _playPause();
+      _clickPlayPausedAt = DateTime.now();
+      return;
+    }
     _screenTapTimer = Timer(
       const Duration(milliseconds: 320),
       (isComputer || inMiddle) ? _playPause : _toggleControls,
     );
+  }
+
+  /// A double-click (or a double tap, to skip) whose first click played
+  /// or paused the video at once (see _onScreenTap): back as it was.
+  void _undoClickPlayPause() {
+    final at = _clickPlayPausedAt;
+    _clickPlayPausedAt = null;
+    if (at != null &&
+        DateTime.now().difference(at) < const Duration(milliseconds: 500)) {
+      _playPause();
+    }
   }
 
   void _onMouseHover(PointerHoverEvent event) {

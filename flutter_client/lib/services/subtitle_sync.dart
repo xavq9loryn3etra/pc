@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -569,12 +570,15 @@ abstract final class SubtitleSync {
         'ao-pcm-file': file.path,
         'ao-pcm-waveheader': 'no',
         'audio-samplerate': '$sampleRate',
-        'audio-channels': 'mono',
-        'audio-format': 's16',
         // Surround sound: the centre channel alone, where films put the
         // dialogue — a mix of every channel buries it under the fights and
-        // music in the others.
-        if (centreOnly) 'af': 'lavfi=[pan=mono|c0=FC]',
+        // music in the others. Written as 5.1 (front left, front right,
+        // centre, bass, back left, back right; 7.1 folded in) and the
+        // centre taken out below: the lavfi pan filter used before isn't
+        // in the phones' player, which then dropped the sound altogether
+        // — no surround copy could be listened to (the S10, 3 Dec 2026).
+        'audio-channels': centreOnly ? '5.1' : 'mono',
+        'audio-format': 's16',
         'untimed': 'yes',
         // [gentle] (TVs, slow phones): the sound decoded on one core (and
         // paused half the time: see below), so the video being watched
@@ -636,6 +640,11 @@ abstract final class SubtitleSync {
       if (failed) file.delete().ignore();
     }
     try {
+      if (centreOnly) {
+        // Off the screen's thread: two million samples picked out one by
+        // one would hold up the video on a TV.
+        return await _centreOf(file.path);
+      }
       final bytes = await file.readAsBytes();
       final samples = bytes.lengthInBytes ~/ 2;
       // Little-endian samples, as the devices are: the bytes read as they
@@ -655,6 +664,24 @@ abstract final class SubtitleSync {
     } finally {
       file.delete().ignore();
     }
+  }
+
+  /// [centreChannel] of the file at [path], in an isolate. (A function of
+  /// its own: made inside decodeSound, the closure would carry its player
+  /// and timers along, which an isolate can't be sent.)
+  static Future<Int16List> _centreOf(String path) =>
+      Isolate.run(() => centreChannel(File(path).readAsBytesSync()));
+
+  /// The centre channel of 5.1 sound as [decodeSound] writes it: 16-bit
+  /// little-endian samples, six to a moment, the centre third.
+  static Int16List centreChannel(Uint8List bytes) {
+    final data = ByteData.sublistView(bytes);
+    final frames = bytes.lengthInBytes ~/ 12;
+    final out = Int16List(frames);
+    for (var i = 0; i < frames; i++) {
+      out[i] = data.getInt16(i * 12 + 4, Endian.little);
+    }
+    return out;
   }
 }
 

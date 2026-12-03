@@ -199,11 +199,16 @@ class _MoviePosterState extends State<MoviePoster> {
               final currentEpisode = hidePlayback
                   ? null
                   : historyMovie?.currentEpisode ?? widget.movie.currentEpisode;
-              final hasProgress = progress != null && progress > 0;
-              // Part-way, not watched (95%, as an episode card): the play
-              // button (see onPlay).
-              final resumable =
-                  widget.onPlay != null && hasProgress && progress < 0.95;
+              // In Continue Watching (a play button: onPlay), the bar shows
+              // empty too: a series moved on to its next episode, not yet
+              // started (owner, 3 Dec 2026: it had neither the bar nor the
+              // play button, nor on a TV the "i").
+              final continuing = widget.onPlay != null && !hidePlayback;
+              final hasProgress =
+                  continuing || (progress != null && progress > 0);
+              // Not watched (95%, as an episode card): the play button (see
+              // onPlay).
+              final resumable = continuing && (progress ?? 0) < 0.95;
               // On a TV, an info button before it: the remote's selection
               // lands on the buttons inside a card rather than the card
               // itself (see TvTraversalPolicy), so without one OK could only
@@ -334,7 +339,7 @@ class _MoviePosterState extends State<MoviePoster> {
                               ),
                               alignment: Alignment.centerLeft,
                               child: FractionallySizedBox(
-                                widthFactor: progress.clamp(0.0, 1.0),
+                                widthFactor: (progress ?? 0).clamp(0.0, 1.0),
                                 child: Container(
                                   decoration: BoxDecoration(
                                     color: AppTheme.accent,

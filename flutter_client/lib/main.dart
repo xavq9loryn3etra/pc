@@ -23,6 +23,7 @@ import 'screens/splash_screen.dart';
 import 'theme/app_theme.dart';
 import 'widgets/app_message.dart';
 import 'widgets/glass_blur.dart';
+import 'widgets/mouse_drag_scroll.dart';
 import 'widgets/tv_focus.dart';
 import 'widgets/tv_screen_scale.dart';
 
@@ -655,17 +656,20 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
               // TvScreenScale), with the ring drawn at the TV's own size.
               child: TvFocusRing(
                 child: TvScreenScale(
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (themed != null) themed,
-                      AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 350),
-                        child: _isOffline
-                            ? const NoInternetOverlay()
-                            : const SizedBox.shrink(),
-                      ),
-                    ],
+                  // A mouse drags lists, without eating clicks.
+                  child: MouseDragScroll(
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (themed != null) themed,
+                        AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 350),
+                          child: _isOffline
+                              ? const NoInternetOverlay()
+                              : const SizedBox.shrink(),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -752,15 +756,12 @@ class _ShaderWarmup extends StatelessWidget {
 
 /// Scrolling as on the phone, wherever the app runs: no scroll bars (on a
 /// computer Flutter adds one under every list, which drew a line across
-/// the cast row), and a mouse can drag a list as a finger swipes it — how
-/// a row scrolls sideways without a bar to pull. (The wheel scrolls
-/// sideways with Shift held.)
+/// the cast row). A mouse drags a list as a finger swipes it — how a row
+/// scrolls sideways without a bar to pull — through MouseDragScroll, not
+/// the lists themselves: they'd take a mouse drag after 1 px, eating
+/// clicks. (The wheel scrolls sideways with Shift held.)
 class _AppScrollBehavior extends MaterialScrollBehavior {
   const _AppScrollBehavior();
-
-  @override
-  Set<PointerDeviceKind> get dragDevices =>
-      {...super.dragDevices, PointerDeviceKind.mouse};
 
   @override
   Widget buildScrollbar(

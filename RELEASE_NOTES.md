@@ -13,6 +13,9 @@ will notice. Keep each line short and free of technical words.
 - A new **middle or first** number (4.5.x → 4.6.0) is a big update: everyone
   older sees the full-screen update when they open the app.
 
+## 4.8.3
+- Subtitles get in time much sooner, also when you carry on watching partway through an episode, where they sometimes never got in time before.
+
 ## 4.8.2
 - Subtitles are ready sooner after a film starts.
 - Subtitles that come inside the video are now checked too, and moved if they're out of time. Their sync button works as well.

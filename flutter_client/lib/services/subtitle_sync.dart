@@ -542,10 +542,27 @@ abstract final class SubtitleSync {
         cancelled.complete();
       });
     }
+    Timer? pictureOff;
     try {
       final mpv = player.platform as NativePlayer;
       for (final p in {
-        'vid': 'no',
+        // The picture on for the jump to [start], then off (see below):
+        // mpv's own Matroska reader finds its place by the picture's
+        // entries in the file's index, and with the picture off by the
+        // sound's — most files index only the picture, so it went back to
+        // the file's start and read every byte up to [start] (decoding the
+        // sound all the way), and on a copy resumed partway, where the
+        // start was never downloaded, it waited there for good (Windows
+        // and the S10, 3 Dec 2026: The Mentalist S2E6/S2E7, Street
+        // Fighter). Shown nowhere (vo null), decoded on the processor (not
+        // taking the video chip from the film), cheaply.
+        'vid': 'auto',
+        'vo': 'null',
+        'hwdec': 'no',
+        'vd-lavc-skiploopfilter': 'all',
+        'vd-lavc-skipidct': 'all',
+        'vd-lavc-fast': 'yes',
+        'vd-lavc-threads': '1',
         'sid': 'no',
         if (audioTrack != null) 'aid': audioTrack,
         'ao': 'pcm',
@@ -579,6 +596,13 @@ abstract final class SubtitleSync {
       Duration at(double seconds) =>
           Duration(milliseconds: (seconds * 1000).round());
       await player.open(Media(url, start: at(start), end: at(end)));
+      // The first sound written: the jump is done, at [start] — the
+      // picture off (no jump again: tried) for the rest.
+      pictureOff = Timer.periodic(const Duration(milliseconds: 50), (t) {
+        if (!file.existsSync() || file.lengthSync() == 0) return;
+        t.cancel();
+        mpv.setProperty('vid', 'no').ignore();
+      });
       if (gentle) {
         // Every quarter second, paused then going again: half the
         // processor at most (a listen takes twice as long). Not sped up —
@@ -606,6 +630,7 @@ abstract final class SubtitleSync {
     } finally {
       cancelPoll?.cancel();
       duty?.cancel();
+      pictureOff?.cancel();
       // Closing it finishes the file.
       await player.dispose();
       if (failed) file.delete().ignore();

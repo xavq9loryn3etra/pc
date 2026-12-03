@@ -1,5 +1,5 @@
 {
-  "min_required_version": "4.8.0",
+  "min_required_version": "4.9.0",
   "update_url": "https://popcorn-organization.github.io/popcorn/",
   "update_required_message": "A new version of Popcorn is available. Update now to keep watching.",
   "maintenance_mode_enabled": false,
@@ -8,8 +8,19 @@
   "ios": {
     "min_required_version": "4.3.7"
   },
-  "latest_version": "4.8.2",
+  "latest_version": "4.9.0",
   "release_notes": [
+    {
+      "version": "4.9.0",
+      "notes": [
+        "Subtitles get in time much sooner, also when you carry on watching partway through an episode, where they sometimes never got in time before.",
+        "Films with surround sound now get their subtitles in time on phones too.",
+        "On a computer, a click on the film pauses it straight away, and clicks no longer get missed when the mouse moves a little.",
+        "Continue Watching shows the play button on the next episode too, even before you start it.",
+        "On TVs, the \"i\" button on a Continue Watching card lets you open the title or remove it from the row.",
+        "The subtitle list starts with Off and Sinhala, then every other language from A to Z."
+      ]
+    },
     {
       "version": "4.8.2",
       "notes": [
@@ -47,12 +58,6 @@
         "The update button now fills all the way when the download is done.",
         "Films and episodes start sooner on mobile data too: Popcorn gets a small head start (about 6 MB) on what you're likely to play next, as it already did on Wi-Fi. The \"Download ahead\" switch in Settings is gone.",
         "Ask no longer leaves a big empty space under an answer to scroll into."
-      ]
-    },
-    {
-      "version": "4.7.4",
-      "notes": [
-        "The Ask logo is back to the plain popcorn, now with crisp, clean edges on every screen."
       ]
     }
   ]

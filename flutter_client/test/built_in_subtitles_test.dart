@@ -135,12 +135,12 @@ void main() {
       expect(BuiltInSubtitles.rank(known), 0);
       expect(BuiltInSubtitles.rank(esub), 1);
       expect(BuiltInSubtitles.rank(multi), 1);
-      expect(BuiltInSubtitles.rank(plain), 2);
+      expect(BuiltInSubtitles.rank(plain), 3);
 
       // ESub is English only; multi-subs count for any language.
-      expect(BuiltInSubtitles.rank(esub, 'es'), 2);
+      expect(BuiltInSubtitles.rank(esub, 'es'), 3);
       expect(BuiltInSubtitles.rank(multi, 'es'), 1);
-      expect(BuiltInSubtitles.rank(known, 'es'), 2);
+      expect(BuiltInSubtitles.rank(known, 'es'), 3);
 
       await subtitlesIn('');
       expect(BuiltInSubtitles.rank(esub), 0);
@@ -281,6 +281,74 @@ void main() {
             '👤 80 💾 1.2 GB ⚙️ test',
       });
       expect(order([single, pack]), [pack.infoHash, single.infoHash]);
+    });
+  });
+
+  group('made for the release', () {
+    // Ant-Man and the Wasp's English subtitles on OpenSubtitles (3 Dec
+    // 2026), as names and groups.
+    SubtitleTrackData sub(String name, String? group, {String lang = 'eng'}) =>
+        SubtitleTrackData(
+            id: name, url: 'u', lang: lang, releaseName: name,
+            releaseGroup: group);
+    final sparks =
+        sub('Ant-Man.and.the.Wasp.2018.720p.BluRay.x264-SPARKS', 'SPARKS');
+    final yts = sub('720p.WEBRip.x264-[YTS.AM]', 'CMRG');
+    final ntg = sub(
+        'Ant-Man.and.the.Wasp.2018.1080p.AMZN.WEB-DL.DDP5.1.H.264-NTG', 'NTG');
+    final cam = sub('Ant.Man.and.The.Wasp.2018.HDCAM.XViD.AC3-ETRG', 'ETRG');
+    final size = sub(
+        'Ant-Man and the Wasp (2018) 720p English HDCAM-Rip - x264 - 750MB',
+        '750MB');
+
+    bool madeFor(SubtitleTrackData s, String video) =>
+        SubtitleService.madeForRelease(s, video);
+
+    test('the same group, from the same kind of source', () {
+      // Another resolution of the same release: the same cut.
+      expect(madeFor(sparks, 'Ant-Man.and.the.Wasp.2018.1080p.BluRay.x264-SPARKS'),
+          isTrue);
+      expect(madeFor(yts, 'Ant-Man And The Wasp (2018) [720p] [WEBRip] [YTS.MX]'),
+          isTrue);
+      expect(madeFor(ntg, 'Ant-Man.and.the.Wasp.2018.720p.AMZN.WEB-DL.DDP5.1.H.264-NTG'),
+          isTrue);
+      // Another group's, or another kind of source.
+      expect(madeFor(sparks, 'Ant-Man.and.the.Wasp.2018.1080p.BluRay.x264-GECKOS'),
+          isFalse);
+      expect(madeFor(yts, 'Ant-Man And The Wasp (2018) [1080p] [BluRay] [YTS.MX]'),
+          isFalse);
+      expect(madeFor(sparks, 'Ant-Man.and.the.Wasp.2018.WEB-DL.x264-SPARKS'),
+          isFalse);
+      // A cinema recording's, never; nor a size taken for a group.
+      expect(madeFor(cam, 'Ant-Man.and.the.Wasp.2018.1080p.WEBRip.x264-ETRG'),
+          isFalse);
+      expect(madeFor(size, 'Ant-Man and the Wasp 2018 720p WEBRip 750MB'),
+          isFalse);
+    });
+
+    test('ranked after built in, before none', () async {
+      await subtitlesIn('eng');
+      BuiltInSubtitles.debugClearMadeFor();
+      final esub = stream(1, 'Ant-Man and the Wasp 2018 1080p BluRay ESub', '2');
+      final spark =
+          stream(2, 'Ant-Man.and.the.Wasp.2018.1080p.BluRay.x264-SPARKS', '2');
+      final plain =
+          stream(3, 'Ant-Man.and.the.Wasp.2018.1080p.BluRay.x264-GECKOS', '1.5');
+      final all = [plain, spark, esub];
+      // A Spanish subtitle made for the GECKOS copy: not for English.
+      BuiltInSubtitles.noteMadeFor(all, [
+        sparks,
+        sub('Ant-Man.and.the.Wasp.2018.1080p.BluRay.x264-GECKOS', 'GECKOS',
+            lang: 'spa'),
+      ], 'en');
+      expect(BuiltInSubtitles.rank(esub), 1);
+      expect(BuiltInSubtitles.rank(spark), 2);
+      expect(BuiltInSubtitles.rank(plain), 3);
+      // The smallest isn't first: the copy with its subtitles is.
+      expect(order(all), [esub.infoHash, spark.infoHash, plain.infoHash]);
+      // Noted again without it: no longer.
+      BuiltInSubtitles.noteMadeFor(all, [], 'en');
+      expect(BuiltInSubtitles.rank(spark), 3);
     });
   });
 }

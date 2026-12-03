@@ -371,6 +371,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   final List<({String url, double start, double end, Int16List pcm})>
       _heardStretches = [];
   final List<({double start, double end})> _listened = [];
+  // The video's sound heard so far (merged, seconds), for _heardEnough.
+  final List<({double start, double end})> _heardRanges = [];
   final Set<String> _testedOn = {};
   // Testing copies against the sound kept, at work; where watching may
   // listen again; the language none of whose copies fit, so far.
@@ -742,11 +744,20 @@ class _PlayerScreenState extends State<PlayerScreen>
   // fitting the panel says so, and how often it listens on after that;
   // how many copies of a language are tested; how many listens' sound is
   // kept. (The gap was 20 s; with stretches already downloaded ahead to
-  // listen to, it only held the second listen back.)
+  // listen to, it only held the second listen back.) Not "no fit" before
+  // [_noFitHeard] of the video has been heard, in all: three listens
+  // could be done within 2 minutes of watching, short ones of the opening
+  // logos and music, and Ant-Man and the Wasp gave up there, its bar gone
+  // and nothing shown, then listened again only 3 minutes on (owner, 3 Dec
+  // 2026: now 1).
   static const _listenLength = Duration(seconds: 120);
   static const _listenGap = Duration(seconds: 5);
   static const _noFitAfter = 3;
-  static const _noFitGap = Duration(minutes: 3);
+  static const _noFitHeard = Duration(minutes: 6);
+  static const _noFitGap = Duration(minutes: 1);
+  // The video's own subtitles, with three answers kept and no two
+  // agreeing: listened to again this much later (see _checkBuiltIn).
+  static const _builtInUnsettledGap = Duration(minutes: 3);
   static const _copiesTested = 8;
   static const _stretchesKept = 3;
 

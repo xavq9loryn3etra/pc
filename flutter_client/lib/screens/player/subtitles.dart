@@ -333,6 +333,7 @@ extension _PlayerSubtitles on _PlayerScreenState {
     _autoSyncTries.clear();
     _autoSyncSeen.clear();
     _heardStretches.clear();
+    _heardRanges.clear();
     _listened.clear();
     _testedOn.clear();
     _watchedRanges.clear();
@@ -1531,7 +1532,7 @@ extension _PlayerSubtitles on _PlayerScreenState {
             (settled
                 ? _autoSyncRecheckEvery
                 : unsettled >= 3
-                    ? _PlayerScreenState._noFitGap
+                    ? _PlayerScreenState._builtInUnsettledGap
                     : _PlayerScreenState._listenGap);
         // The viewer's check: given up after four listens with no two
         // agreeing (a fight, music): the timing it had stays.
@@ -1734,6 +1735,7 @@ extension _PlayerSubtitles on _PlayerScreenState {
       print('[sync] heard ${from.round()}–${end.round()} s '
           '(${took.elapsedMilliseconds} ms)');
       _heardStretches.add((url: url, start: from, end: end, pcm: pcm));
+      _noteHeard(from, end);
       if (_heardStretches.length > _PlayerScreenState._stretchesKept) {
         _heardStretches.removeAt(0);
       }
@@ -2010,6 +2012,30 @@ extension _PlayerSubtitles on _PlayerScreenState {
     }
   }
 
+  /// Notes the video's sound from [from] to [to] seconds as heard (see
+  /// _heardEnough), merged with what was heard before.
+  void _noteHeard(double from, double to) {
+    final ranges = [..._heardRanges, (start: from, end: to)]
+      ..sort((a, b) => a.start.compareTo(b.start));
+    _heardRanges.clear();
+    for (final r in ranges) {
+      final last = _heardRanges.lastOrNull;
+      if (last != null && r.start <= last.end) {
+        if (r.end > last.end) {
+          _heardRanges.last = (start: last.start, end: r.end);
+        }
+      } else {
+        _heardRanges.add(r);
+      }
+    }
+  }
+
+  /// Whether enough of the video has been heard, in all, to say none of a
+  /// language's subtitles fit ([_PlayerScreenState._noFitHeard]).
+  bool get _heardEnough =>
+      _heardRanges.fold<double>(0, (sum, r) => sum + (r.end - r.start)) >=
+      _PlayerScreenState._noFitHeard.inSeconds;
+
   /// Every copy to test (_copiesToTest) against every stretch of sound kept
   /// it hasn't been yet: a fraction of a second each, off the screen's
   /// thread. Copies whose length rules them out are left out for good. A
@@ -2122,10 +2148,13 @@ extension _PlayerSubtitles on _PlayerScreenState {
         for (final c in _copiesToTest(shown))
           if (_getLanguageName(c.lang) == language) c,
       ];
-      final heardEnough = own.isEmpty ||
-          own.every((c) =>
-              _testedOn.where((k) => k.startsWith('${c.id}@')).length >=
-              _PlayerScreenState._noFitAfter);
+      // (And not before enough of the video's been heard: see
+      // _PlayerScreenState._noFitHeard.)
+      final heardEnough = _heardEnough &&
+          (own.isEmpty ||
+              own.every((c) =>
+                  _testedOn.where((k) => k.startsWith('${c.id}@')).length >=
+                  _PlayerScreenState._noFitAfter));
       if (heardEnough) {
         print('[sync] none of the $language subtitles fit so far; '
             'listening on');
@@ -2375,16 +2404,21 @@ extension _PlayerSubtitles on _PlayerScreenState {
 
   /// What the quiet bar in the subtitles' place says (see
   /// _buildSubtitleActivity), or null when there's none: Sinhala being made
-  /// for the scene (said in Sinhala), or the timing being checked.
+  /// for the scene (said in Sinhala), or the timing being checked — also
+  /// once none of the language's copies fit so far, as listening goes on:
+  /// the bar went then, and the subtitles were just missing, with no word
+  /// why on the screen (owner, 3 Dec 2026: keep the bar).
   String? _subtitleActivityLabel(_SubtitleTiming? timing) {
     final source = _selectedSubtitle?.translatedFrom;
-    if (timing == _SubtitleTiming.noFit) return null;
     if (source != null &&
         source.id == _sinhalaFrom &&
         (_sinhala?.waitingForScene.value ?? _sinhalaStarting != null)) {
       return 'සිංහල උපසිරැසි සකසමින්…';
     }
-    return timing == _SubtitleTiming.checking ? 'Syncing subtitles…' : null;
+    return timing == _SubtitleTiming.checking ||
+            timing == _SubtitleTiming.noFit
+        ? 'Syncing subtitles…'
+        : null;
   }
 
   /// The subtitle panel's word on the timing, or null. (While it's being

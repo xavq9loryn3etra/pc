@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../models/movie.dart';
 import '../audio_language_service.dart';
 import '../episode_numbering.dart';
+import '../subtitle_service.dart';
 import '../tmdb_service.dart';
 import '../tv_device.dart';
 import 'built_in_subtitles.dart';
@@ -99,6 +100,13 @@ class StreamResolver {
     final namesakes = type == 'movie' && title != null
         ? _namesakeCopies(title)
         : Future.value(const <TorrentStream>[]);
+    // And, with subtitles on, the title's downloadable ones: a copy one was
+    // made for goes first (see BuiltInSubtitles.rank).
+    await BuiltInSubtitles.init();
+    final subtitleLanguage = BuiltInSubtitles.wantedLanguage;
+    final subtitles = subtitleLanguage == null
+        ? Future.value(const <SubtitleTrackData>[])
+        : _subtitlesToMatch(imdbId, type, season, episode, title);
     final found = withoutNamesakes(
         await _find(imdbId, type, season, episode, title), await namesakes);
     print('[timing] found ${found.length} copies in '
@@ -170,10 +178,39 @@ class StreamResolver {
     // Nor anything a quality nobody's sharing (see withoutUnsharedQualities).
     streams = withoutUnsharedQualities(streams, onDevice: await _onDevice());
 
+    if (subtitleLanguage != null) {
+      final subs = await subtitles;
+      BuiltInSubtitles.noteMadeFor(streams, subs, subtitleLanguage);
+      print('[subtitles] ${subs.length} to match; made for '
+          '${streams.where((s) => BuiltInSubtitles.hasMadeFor(s, subtitleLanguage)).length}'
+          ' of ${streams.length} copies');
+    }
+
     final recommendedTier = _recommendedTierRank(streams);
     streams.sort((a, b) =>
         _score(b, recommendedTier).compareTo(_score(a, recommendedTier)));
     return streams;
+  }
+
+  /// The title's downloadable subtitles (SubtitleService), to see which
+  /// copies one was made for — none if they don't come within a few
+  /// seconds: the copies list never waits long for them.
+  Future<List<SubtitleTrackData>> _subtitlesToMatch(String imdbId,
+      String type, int? season, int? episode, Movie? title) async {
+    Future<List<SubtitleTrackData>> fetch() async {
+      if (type == 'movie') return SubtitleService().fetchSubtitles(imdbId);
+      if (title == null || season == null || episode == null) return const [];
+      final (s, e) = await EpisodeNumbering().toImdb(
+          imdbId: imdbId, tmdbId: title.id, season: season, episode: episode);
+      return SubtitleService().fetchSubtitles(imdbId, season: s, episode: e);
+    }
+
+    try {
+      return await fetch()
+          .timeout(const Duration(seconds: 4), onTimeout: () => const []);
+    } catch (_) {
+      return const [];
+    }
   }
 
   /// [streams] without the qualities none of whose copies anyone's sharing
@@ -952,7 +989,8 @@ class StreamResolver {
   /// Groups [streams] (as sorted by [getAvailableStreams]) into one option
   /// per quality, highest quality first. Within a quality, torrents with a
   /// healthy number of sharers come first — with subtitles on, those with
-  /// them built in, in the viewer's language (see BuiltInSubtitles.rank);
+  /// them built in, in the viewer's language, then those a downloadable
+  /// subtitle was made for (see BuiltInSubtitles.rank);
   /// single episodes before season packs, then smallest first, the same
   /// picture for less to download —
   /// then the rest by sharers.
@@ -1141,7 +1179,9 @@ class StreamResolver {
         // With subtitles on, a copy with them built in, in the viewer's
         // language, before one without (see BuiltInSubtitles.rank): they
         // are always in time with the video. Seen to have them before
-        // named as having them.
+        // named as having them; then a copy a downloadable subtitle was
+        // made for (its release's: in time once listening confirms it),
+        // as someone picks subtitles by a torrent's name.
         final ba = subtitles(a.key), bb = subtitles(b.key);
         if (ba != bb) return ba.compareTo(bb);
         // A torrent of just this episode before a season pack: it starts

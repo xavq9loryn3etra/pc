@@ -274,6 +274,46 @@ class SubtitleService {
   /// "web", "hdtv", "dvd" — or null.
   static String? sourceOf(String name) => _source(_tokens(name));
 
+  /// Whether [s] was made for the release of the video [videoName] (its
+  /// torrent's name and file name), as someone downloading a torrent picks
+  /// subtitles by its name: the same release group, from the same kind of
+  /// source (Blu-ray, web, TV) — "…720p.BluRay.x264-SPARKS" for a SPARKS
+  /// Blu-ray copy, "…WEBRip.x264-[YTS.AM]" for a YTS web one. Never a
+  /// cinema recording's. (Made for this very file: yes, of course.)
+  static bool madeForRelease(SubtitleTrackData s, String videoName) {
+    if (s.matchesFile) return true;
+    final video = _tokens(videoName);
+    final source = _source(video);
+    final release = _tokens(s.releaseName ?? '');
+    if (source == null || release.any(_cinemaSources.contains)) return false;
+    if (_source(release) != source) return false;
+    final name = s.releaseName ?? '';
+    final dash = name.lastIndexOf('-');
+    final groups = [
+      _groupWord(s.releaseGroup),
+      // The release name's end: "x264-SPARKS", "x264-[YTS.AM]".
+      if (dash >= 0) _groupWord(name.substring(dash + 1)),
+    ];
+    return groups.any((g) => g != null && video.contains(g));
+  }
+
+  /// A release group's word, lowercase ("SPARKS", "[YTS.AM]" → "yts"),
+  /// or null when [text] isn't one: a codec, a resolution, a size.
+  static String? _groupWord(String? text) {
+    final word = (text ?? '')
+        .toLowerCase()
+        .split(RegExp(r'[^a-z0-9]+'))
+        .firstWhere((t) => t.isNotEmpty, orElse: () => '');
+    if (word.length < 2 ||
+        RegExp(r'^(\d+[a-z]*|[xh]26[45]|hevc|avc|aac\d*|ac3|dts|ddp?\d*|'
+                r'atmos|truehd|web|webrip|webdl|bluray|bdrip|brrip|hdtv|'
+                r'hdrip|dvdrip|remux|mkv|mp4|srt|eng|english)$')
+            .hasMatch(word)) {
+      return null;
+    }
+    return word;
+  }
+
   static const _cinemaSources = {
     'cam', 'camrip', 'hdcam', 'hdts', 'telesync', 'telecine', 'predvdrip',
   };

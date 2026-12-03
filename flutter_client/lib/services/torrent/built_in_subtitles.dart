@@ -251,11 +251,65 @@ class BuiltInSubtitles {
     return found;
   }
 
-  /// How sure it is that [stream] has built-in subtitles in [wanted] (by
-  /// default [wantedLanguage]) — lower is surer:
-  ///  0 — seen to have them ([knownIn]); or no subtitles wanted (all equal)
-  ///  1 — its name says so ([namedSubtitles]: that language, or several)
-  ///  2 — neither
+  // The copies (info hash and file) a downloadable subtitle was made for,
+  // by language: "<hash>:<file>|<code>" (see noteMadeFor), the latest
+  // [_cap] * 4.
+  static final Set<String> _madeFor = <String>{};
+
+  static String _madeForKey(TorrentStream s, String language) =>
+      '${s.infoHash.toLowerCase()}:${s.fileIdx ?? ''}|$language';
+
+  /// Notes which of [streams] one of [subs] (the title's downloadable
+  /// subtitles) in [language] was made for (SubtitleService.
+  /// madeForRelease): their subtitles are timed for them, so listening
+  /// confirms them at once — where another copy may have none that fits
+  /// (Ant-Man and the Wasp, 3 Dec 2026: none fitted for minutes; the
+  /// SPARKS Blu-ray copy and an Amazon web copy had their own).
+  static void noteMadeFor(List<TorrentStream> streams,
+      List<SubtitleTrackData> subs, String language) {
+    final own = [
+      for (final s in subs)
+        if (!s.isEmbedded &&
+            s.url.isNotEmpty &&
+            SubtitleService.kindOf(s) != SubtitleKind.signsOnly &&
+            _inLanguage(s, language))
+          s,
+    ];
+    for (final stream in streams) {
+      final key = _madeForKey(stream, language);
+      final video = '${stream.title}\n${stream.name}';
+      _madeFor.remove(key);
+      if (own.any((s) => SubtitleService.madeForRelease(s, video))) {
+        _madeFor.add(key);
+      }
+    }
+    while (_madeFor.length > _cap * 4) {
+      _madeFor.remove(_madeFor.first);
+    }
+  }
+
+  static bool _inLanguage(SubtitleTrackData s, String language) {
+    final code = _codeOf(s.lang, null);
+    return code != null && SpokenLanguage.mayBeSame(code, language);
+  }
+
+  /// Whether a downloadable subtitle in [language] is known to have been
+  /// made for [stream] (see [noteMadeFor]).
+  static bool hasMadeFor(TorrentStream stream, String language) =>
+      _madeFor.contains(_madeForKey(stream, language));
+
+  /// Forgets the copies noted by [noteMadeFor], for tests.
+  @visibleForTesting
+  static void debugClearMadeFor() => _madeFor.clear();
+
+  /// How sure it is that [stream]'s subtitles in [wanted] (by default
+  /// [wantedLanguage]) will be in time — lower is surer:
+  ///  0 — seen to have them built in ([knownIn]); or no subtitles wanted
+  ///      (all equal)
+  ///  1 — its name says it has them built in ([namedSubtitles]: that
+  ///      language, or several)
+  ///  2 — a downloadable subtitle was made for it ([hasMadeFor])
+  ///  3 — none of those
   static int rank(TorrentStream stream, [String? wanted]) {
     wanted ??= wantedLanguage;
     if (wanted == null) return 0;
@@ -263,6 +317,7 @@ class BuiltInSubtitles {
     if (knownIn(stream.infoHash).any(fits)) return 0;
     final named = namedSubtitles(stream);
     if (named.contains(multi) || named.any(fits)) return 1;
-    return 2;
+    if (hasMadeFor(stream, wanted)) return 2;
+    return 3;
   }
 }

@@ -8,8 +8,14 @@
   "ios": {
     "min_required_version": "4.3.7"
   },
-  "latest_version": "4.9.1",
+  "latest_version": "4.9.2",
   "release_notes": [
+    {
+      "version": "4.9.2",
+      "notes": [
+        "On Windows with two screens, Popcorn no longer gets smaller each time it opens and then stops opening at all. It opens where you left it, at the same size."
+      ]
+    },
     {
       "version": "4.9.1",
       "notes": [
@@ -45,19 +51,6 @@
       "version": "4.8.1",
       "notes": [
         "In Search and Ask, a tap on the page or a swipe up or down puts the keyboard away, so the buttons at the bottom show again."
-      ]
-    },
-    {
-      "version": "4.8.0",
-      "notes": [
-        "Ask has four fresh suggestions every day, made with your Gemini key and the same on all your devices.",
-        "In Ask, your question moves to the top while the answer is on its way.",
-        "The note under each Ask answer now shows the Ask logo.",
-        "The film's logo on the start screen is bigger on large screens.",
-        "The notes on the update page scroll smoothly from top to bottom.",
-        "The update page opens more smoothly, and its posters stand straight.",
-        "When sync needs you (for example to sign in again), the Settings button shows a small red dot and the Sync row says Error.",
-        "On phones, the back button takes you to Home first, then a second press leaves the app."
       ]
     }
   ]

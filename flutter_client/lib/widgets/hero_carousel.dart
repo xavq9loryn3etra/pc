@@ -277,6 +277,13 @@ class _HeroCarouselState extends State<HeroCarousel>
         if (movie != null && mounted && slide < _count) {
           final loaded = movie;
           setState(() => _details[slide] = loaded);
+        } else if (movie == null) {
+          // Failed (a connection blip): forget it, so it's asked again
+          // when the slide comes up next (see _advance, _onPageChanged).
+          // Kept, a slide whose one load failed showed its plain text
+          // title instead of its logo until the app restarted (Street
+          // Fighter, 3 Dec 2026).
+          _loads.remove(slide);
         }
         return movie;
       }();
@@ -284,6 +291,8 @@ class _HeroCarouselState extends State<HeroCarousel>
   /// [slide]'s details loaded and its pictures decoded.
   Future<void> _ready(int slide) => _readies[slide] ??= () async {
         final movie = await _detailsFor(slide);
+        // Its details failed: get it ready again next time (_detailsFor).
+        if (movie == null) _readies.remove(slide);
         if (!mounted) return;
         await widget.precache(context, movie ?? widget.movies[slide]);
       }()
@@ -395,6 +404,11 @@ class _HeroCarouselState extends State<HeroCarousel>
     });
     // The new slide's dot starts empty (it fills from when it lands).
     _progress.value = 0;
+    // Landed on a slide whose details failed earlier: try again now; its
+    // logo and line fill in when they arrive. (The first slide comes with
+    // its details from the home page.)
+    final slide = page % _count;
+    if (slide != 0 && !_details.containsKey(slide)) _detailsFor(slide);
   }
 
   @override

@@ -86,6 +86,29 @@ bool LoadPlacement(WINDOWPLACEMENT* placement) {
          UsablePlacement(placement->rcNormalPosition);
 }
 
+// The window has closed, so the app is closing: it has [kCloseLimitMs] to
+// end, then it ends itself. One that crashed or hung while closing stayed
+// in the background, holding the one-Popcorn-at-a-time lock, so clicking
+// Popcorn did nothing until it was ended in Task Manager (owner's PC, 4.9.1,
+// 3 Dec 2026). Long enough for a crash report to be saved first.
+constexpr DWORD kCloseLimitMs = 8000;
+
+DWORD WINAPI EndProcessLater(LPVOID) {
+  Sleep(kCloseLimitMs);
+  TerminateProcess(GetCurrentProcess(), 0);
+  return 0;
+}
+
+void EndSoonAfterClosing() {
+  static bool started = false;
+  if (started) return;
+  started = true;
+  if (HANDLE thread =
+          CreateThread(nullptr, 0, EndProcessLater, nullptr, 0, nullptr)) {
+    CloseHandle(thread);
+  }
+}
+
 using EnableNonClientDpiScaling = BOOL __stdcall(HWND hwnd);
 
 // Scale helper to convert logical scaler values to physical using passed in
@@ -273,6 +296,7 @@ Win32Window::MessageHandler(HWND hwnd,
 
     case WM_DESTROY:
       SavePlacement(hwnd);
+      if (quit_on_close_) EndSoonAfterClosing();
       window_handle_ = nullptr;
       Destroy();
       if (quit_on_close_) {

@@ -13,6 +13,9 @@ will notice. Keep each line short and free of technical words.
 - A new **middle or first** number (4.5.x → 4.6.0) is a big update: everyone
   older sees the full-screen update when they open the app.
 
+## 4.9.3
+- On Windows, Popcorn no longer sometimes stays running in the background after you close it, which stopped it from opening again until it was ended in Task Manager.
+
 ## 4.9.2
 - On Windows with two screens, Popcorn no longer gets smaller each time it opens and then stops opening at all. It opens where you left it, at the same size.
 

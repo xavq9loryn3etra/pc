@@ -16,7 +16,7 @@ publish_to: "none" # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 4.9.2+93
+version: 4.9.3+94
 
 environment:
   sdk: ">=3.1.5 <4.0.0"
@@ -63,7 +63,11 @@ dependencies:
   volume_controller: ^3.4.4
   screen_brightness: ^2.1.7
   sensors_plus: ^7.0.0
-  connectivity_plus: ^6.1.1
+  connectivity_plus:
+    # 6.1.5 with its Windows close-down fixed (packages/connectivity_plus/
+    # windows): it crashed as the app closed (Sentry POPCORN-6), and 7.3.2
+    # still does the same.
+    path: packages/connectivity_plus
   share_plus: ^10.1.4
   app_links: ^6.3.3
   libtorrent_flutter:

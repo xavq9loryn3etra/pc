@@ -1,0 +1,3 @@
+# Flutter rewrites these on every Windows build with plain (LF) line endings;
+# keep them LF so they don't show as changed after each build.
+flutter_client/windows/flutter/generated_* text eol=lf

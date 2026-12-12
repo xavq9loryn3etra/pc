@@ -802,7 +802,7 @@ extension _PlayerEpisodes on _PlayerScreenState {
   void _skipCreditsToPreview(Duration previewStart) {
     _currentPosition = previewStart;
     _positionNotifier.value = previewStart;
-    _seekTo(previewStart);
+    _seekTo(previewStart, exact: true); // A Skip button's: see _seekTo.
     _syncMediaSessionPlaybackState();
   }
 

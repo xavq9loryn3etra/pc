@@ -477,6 +477,7 @@ extension _PlayerBottomBar on _PlayerScreenState {
                     icon: Icons.subtitles_rounded,
                     label: 'Subtitles',
                     selected: _menuOpen('subtitles'),
+                    loading: _subtitlesSyncing,
                     onPressed: () =>
                         _toggleSettingsPanel('subtitles', _subtitlesButtonKey),
                   )),
@@ -500,6 +501,7 @@ extension _PlayerBottomBar on _PlayerScreenState {
                     label: 'Settings',
                     // Subtitles are in here.
                     selected: _menuOpen('main'),
+                    loading: _subtitlesSyncing,
                     onPressed: () =>
                         _toggleSettingsPanel('main', _settingsButtonKey),
                   )),

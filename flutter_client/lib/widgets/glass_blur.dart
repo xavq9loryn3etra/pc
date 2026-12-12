@@ -484,6 +484,11 @@ class GlassPillButton extends StatelessWidget {
   /// Ask's own button is — "being taken care of", not "wait, loading".
   final bool busy;
 
+  /// Its icon turns into a small spinner (the player's Subtitles, or
+  /// Settings on a phone, while the subtitles are being synced: owner, 12
+  /// Dec 2026 — seen without opening the menu).
+  final bool loading;
+
   /// Shares its backdrop with the other grouped glass (see
   /// [GlassBlur.grouped]): for rows of glass that don't overlap, over
   /// moving video (the player's controls) — one capture of the video
@@ -500,6 +505,7 @@ class GlassPillButton extends StatelessWidget {
     this.large,
     this.progress,
     this.busy = false,
+    this.loading = false,
     this.grouped = false,
   });
 
@@ -559,10 +565,31 @@ class GlassPillButton extends StatelessWidget {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 if (icon != null) ...[
-                                  Icon(icon,
-                                      color: Colors.white,
-                                      size: wide ? 20 : 16,
-                                      shadows: busy ? kOnOrbShadows : null),
+                                  SizedBox.square(
+                                    dimension: wide ? 20 : 16,
+                                    child: AnimatedSwitcher(
+                                      duration:
+                                          const Duration(milliseconds: 200),
+                                      child: loading
+                                          ? Padding(
+                                              key: const ValueKey('loading'),
+                                              padding: EdgeInsets.all(
+                                                  wide ? 2.5 : 2),
+                                              child:
+                                                  const CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                                color: Colors.white,
+                                              ),
+                                            )
+                                          : Icon(icon,
+                                              key: const ValueKey('icon'),
+                                              color: Colors.white,
+                                              size: wide ? 20 : 16,
+                                              shadows: busy
+                                                  ? kOnOrbShadows
+                                                  : null),
+                                    ),
+                                  ),
                                   SizedBox(width: wide ? 8 : 6),
                                 ],
                                 Text(

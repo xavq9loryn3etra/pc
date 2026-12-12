@@ -185,7 +185,10 @@ void main() async {
   unawaited(AskSuggestions().refresh());
   // A TV or a computer: Home stays open, the app's seldom put away — a
   // quiet check every few minutes while it's on screen.
-  if (TvDevice.isTv || Platform.isWindows || Platform.isMacOS) {
+  if (TvDevice.isTv ||
+      Platform.isWindows ||
+      Platform.isMacOS ||
+      WindowFullScreen.isMac) {
     SyncService().startForegroundChecks();
   }
   // Opening a tab that shows synced lists (Continue Watching on Home, My

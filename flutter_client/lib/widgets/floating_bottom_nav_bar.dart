@@ -13,6 +13,7 @@ import '../services/app_update_service.dart';
 import '../services/movie_tab_service.dart';
 import '../services/sync/sync_service.dart';
 import '../services/tv_device.dart';
+import '../services/window_full_screen.dart';
 import 'app_icon.dart';
 
 /// The tabs, in MovieTabShell's order. [ai] only in the movies mode (see
@@ -131,13 +132,17 @@ bool windowIsWide(BuildContext context) {
   return view.physicalSize.width / view.devicePixelRatio > kTopNavBreakpoint;
 }
 
-/// Whether this is the desktop app (Windows; a native Mac or Linux build):
-/// a mouse and a resizable window, not a phone or tablet however wide its
-/// screen. (The iPad app on a Mac reports iOS, and counts as a tablet.)
-final bool isComputer = !kIsWeb &&
+/// Whether this is the desktop app (Windows; a native Mac or Linux build;
+/// the iPad app on a Mac): a mouse and a resizable window, not a phone or
+/// tablet however wide its screen. The iPad app on a Mac reports iOS, but
+/// takes the Windows app's look and ways (owner, 12 Dec 2026): it's known
+/// once WindowFullScreen.init has run, the startup's first step.
+bool get isComputer =>
+    !kIsWeb &&
     (defaultTargetPlatform == TargetPlatform.windows ||
         defaultTargetPlatform == TargetPlatform.macOS ||
-        defaultTargetPlatform == TargetPlatform.linux);
+        defaultTargetPlatform == TargetPlatform.linux ||
+        WindowFullScreen.isMac);
 
 /// Whether the player takes its desktop look (bigger title, controls and
 /// text; settings and episodes as side panels): a computer's wide window,

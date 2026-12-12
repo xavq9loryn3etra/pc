@@ -15,6 +15,7 @@ import 'card_menu.dart';
 import 'episode_card.dart';
 import 'tv_focus.dart';
 import '../services/tv_device.dart';
+import '../services/window_full_screen.dart';
 import '../screens/details_screen.dart';
 
 class MoviePoster extends StatefulWidget {
@@ -114,7 +115,8 @@ class _MoviePosterState extends State<MoviePoster> {
       !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.windows ||
           defaultTargetPlatform == TargetPlatform.macOS ||
-          defaultTargetPlatform == TargetPlatform.linux);
+          defaultTargetPlatform == TargetPlatform.linux ||
+          WindowFullScreen.isMac);
 
   /// A right-click (or a two-finger click on an iPad's trackpad): the menu,
   /// anywhere but on a TV.

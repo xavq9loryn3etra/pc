@@ -475,9 +475,22 @@ extension _PlayerStreaming on _PlayerScreenState {
   /// Seeks to [target], ringing play/pause with the loading spinner until
   /// playback carries on (see _seekPending) — and, like a stall, bringing
   /// the controls up to show it if that takes long enough to notice.
-  void _seekTo(Duration target) {
+  void _seekTo(Duration target, {bool exact = false}) {
     _pendingSkipSeek = null; // A newer seek replaces a waiting skip.
-    player.seek(target);
+    if (exact) {
+      // A Skip button: to the very second, as on Netflix. A plain seek lands
+      // on the keyframe before it (see 'hr-seek'), up to ~10 s earlier: back
+      // inside the intro, whose button came back and, pressed again, landed
+      // on the same keyframe; a short intro's could be before where the
+      // video already was. The spot's fetched while the button shows (see
+      // _readySkipTarget), so decoding up to it costs little.
+      final seconds = (target.inMilliseconds / 1000).toStringAsFixed(3);
+      unawaited((player.platform as NativePlayer)
+          .command(['seek', seconds, 'absolute+exact']).catchError((_) {}));
+    } else {
+      _skippedSegment = null; // Back into a skipped part: its button again.
+      player.seek(target);
+    }
     _updateState(() {
       _seekPending = true;
       _seekStartedAt = DateTime.now();

@@ -1,11 +1,11 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
 import 'smooth_scroll_controller.dart';
 
 import '../models/movie.dart';
 import 'person_sheet.dart';
+import 'floating_bottom_nav_bar.dart' show isComputer;
 import 'tv_focus.dart';
 
 /// Synopsis collapsed to [collapsedLines], Apple TV style: the last line
@@ -276,10 +276,7 @@ class CastRow extends StatefulWidget {
 class _CastRowState extends State<CastRow> {
   final ScrollController _scroll = SmoothScrollController();
 
-  static final bool _desktop = !kIsWeb &&
-      (defaultTargetPlatform == TargetPlatform.windows ||
-          defaultTargetPlatform == TargetPlatform.macOS ||
-          defaultTargetPlatform == TargetPlatform.linux);
+  static bool get _desktop => isComputer;
 
   /// Room under the cards for the scroll bar (computer only).
   static const double _barSpace = 20;

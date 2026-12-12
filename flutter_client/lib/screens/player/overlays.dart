@@ -386,9 +386,7 @@ extension _PlayerOverlays on _PlayerScreenState {
           isLoadingSubtitles: _isLoadingSubtitles,
           // A language, or off: which copy of it is the app's to pick
           // (the best timed one), and to swap if another fits better.
-          subtitleSyncing: _resyncing != null ||
-              _builtInResync != null ||
-              _subtitleTiming == _SubtitleTiming.checking,
+          subtitleSyncing: _subtitlesSyncing,
           // (The video's own subtitles too: they can be out of time.)
           onResyncSubtitles:
               _selectedSubtitle == null ? null : _resyncSubtitles,

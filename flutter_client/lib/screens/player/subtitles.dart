@@ -2501,6 +2501,13 @@ extension _PlayerSubtitles on _PlayerScreenState {
     return null;
   }
 
+  /// The subtitles are being synced: the panel's sync button turns, and
+  /// the Subtitles button's icon (Settings' on a phone) is a spinner.
+  bool get _subtitlesSyncing =>
+      _resyncing != null ||
+      _builtInResync != null ||
+      _subtitleTiming == _SubtitleTiming.checking;
+
   /// The shown subtitles' timing (see _SubtitleTiming).
   _SubtitleTiming? get _subtitleTiming {
     final track = _selectedSubtitle;

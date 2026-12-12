@@ -149,6 +149,12 @@ class _PlayerSettingsPanelState extends State<PlayerSettingsPanel>
   late final Animation<double> _scaleAnimation;
   late String _currentView;
 
+  /// The view last built: the subtitles list, each time it's opened,
+  /// scrolls to the chosen language's row (owner, 12 Dec 2026: it was
+  /// further down than the list shows, and had to be looked for).
+  String? _builtView;
+  final GlobalKey _chosenSubtitleKey = GlobalKey();
+
   @override
   void initState() {
     super.initState();
@@ -353,6 +359,16 @@ class _PlayerSettingsPanelState extends State<PlayerSettingsPanel>
   }
 
   Widget _buildCurrentView() {
+    if (_builtView != _currentView) {
+      _builtView = _currentView;
+      if (_currentView == 'subtitles') {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final row = _chosenSubtitleKey.currentContext;
+          if (!mounted || row == null) return;
+          Scrollable.ensureVisible(row, alignment: 0.4);
+        });
+      }
+    }
     switch (_currentView) {
       case 'subtitles':
         return _buildSubtitlesView();
@@ -619,7 +635,14 @@ class _PlayerSettingsPanelState extends State<PlayerSettingsPanel>
         trailing: selected == null ? _check : null,
         onTap: () => widget.onSubtitleSelected(null),
       ),
-      for (final name in names) _subtitleRow(languages[name]!, name),
+      for (final name in names)
+        if (languages[name]!.id == selected?.id)
+          KeyedSubtree(
+            key: _chosenSubtitleKey,
+            child: _subtitleRow(languages[name]!, name),
+          )
+        else
+          _subtitleRow(languages[name]!, name),
     ];
     return ListView(
       key: const ValueKey('subtitles'),

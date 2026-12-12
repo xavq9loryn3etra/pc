@@ -180,6 +180,15 @@ extension _PlayerSkipIntro on _PlayerScreenState {
         break;
       }
     }
+    // Just skipped: not again (positions from before the jump still come
+    // in while it lands).
+    final skipped = _skippedSegment;
+    if (active != null &&
+        skipped != null &&
+        active.type == skipped.type &&
+        active.start == skipped.start) {
+      active = null;
+    }
     if (_activeSkipSegmentNotifier.value != active) {
       _activeSkipSegmentNotifier.value = active;
       if (active != null) unawaited(_readySkipTarget(active));
@@ -226,9 +235,10 @@ extension _PlayerSkipIntro on _PlayerScreenState {
     }
     final target = segment.targetFor(_duration);
     if (target <= _currentPosition) return;
+    _skippedSegment = segment;
     _currentPosition = target;
     _positionNotifier.value = target;
-    _seekTo(target);
+    _seekTo(target, exact: true);
     _syncMediaSessionPlaybackState();
   }
 }

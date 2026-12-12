@@ -8,7 +8,7 @@ import '../models/movie.dart';
 import '../services/movie_tab_service.dart';
 import '../services/tmdb_service.dart';
 import '../services/tv_device.dart';
-import 'floating_bottom_nav_bar.dart' show BottomNavTab;
+import 'floating_bottom_nav_bar.dart' show BottomNavTab, isComputer;
 
 /// What a hero slide's builder knows about the slide it's building.
 class HeroSlide {
@@ -226,13 +226,7 @@ class _HeroCarouselState extends State<HeroCarousel>
     // On a computer, a window that's not selected (inactive) is still in
     // view: it holds still only once minimized (hidden). On a phone,
     // inactive is the notification shade or the app switcher over it.
-    final desktop = switch (defaultTargetPlatform) {
-      TargetPlatform.windows ||
-      TargetPlatform.macOS ||
-      TargetPlatform.linux =>
-        true,
-      _ => false,
-    };
+    final desktop = isComputer;
     _foreground = state == AppLifecycleState.resumed ||
         (desktop && state == AppLifecycleState.inactive);
     _sync();

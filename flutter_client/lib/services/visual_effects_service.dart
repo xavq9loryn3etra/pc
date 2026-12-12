@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../widgets/glass_probe.dart';
 import 'tv_device.dart';
+import 'window_full_screen.dart';
 
 /// Whether frosted-glass surfaces (see GlassBlur) skip their live blur and
 /// go plain, solid black, instead ([reduceGlass]). Decided by the app
@@ -122,6 +123,7 @@ class VisualEffectsService {
   }
 
   static bool get _isComputer =>
+      WindowFullScreen.isMac ||
       Platform.isWindows || Platform.isMacOS || Platform.isLinux;
 
   /// GlassProbe's verdict: whether the blur was too slow on this phone,

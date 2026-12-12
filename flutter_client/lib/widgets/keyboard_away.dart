@@ -3,6 +3,7 @@ import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 
 import '../services/tv_device.dart';
+import '../services/window_full_screen.dart';
 
 /// Phones and tablets: a tap on [child], or a finger dragged up or down on
 /// it (a list scrolled, or a page with nothing to scroll yet), puts the
@@ -22,7 +23,9 @@ class KeyboardAway extends StatefulWidget {
 
 class _KeyboardAwayState extends State<KeyboardAway> {
   static bool get _applies =>
-      !TvDevice.isTv && (Platform.isAndroid || Platform.isIOS);
+      !TvDevice.isTv &&
+      !WindowFullScreen.isMac && // A Mac: a computer, as Windows.
+      (Platform.isAndroid || Platform.isIOS);
 
   // Where each finger went down, until it's moved far enough to count.
   final Map<int, Offset> _downAt = {};

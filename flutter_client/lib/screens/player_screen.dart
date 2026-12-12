@@ -558,8 +558,11 @@ class _PlayerScreenState extends State<PlayerScreen>
   // so the page behind is never seen sideways.
   // Never on a TV: its screen doesn't turn, and asking for portrait there
   // shrinks the app to a phone-shaped strip.
-  static final _canTurn =
-      (Platform.isAndroid || Platform.isIOS) && !TvDevice.isTv;
+  // Nor the iPad app on a Mac: a window, not a screen to turn.
+  static bool get _canTurn =>
+      (Platform.isAndroid || Platform.isIOS) &&
+      !TvDevice.isTv &&
+      !WindowFullScreen.isMac;
   bool _turnStarted = false;
   // Followed with the accelerometer, so the picture turns to whichever
   // side the phone is held even with the system's rotation lock on — with
@@ -679,6 +682,11 @@ class _PlayerScreenState extends State<PlayerScreen>
   Timer? _skipSeekTimer;
   Duration? _pendingSkipSeek;
   static const _skipSeekGap = Duration(milliseconds: 150);
+
+  /// The part a Skip button was just pressed for: its button stays away
+  /// until the video's past it, or another seek goes back into it (see
+  /// _updateActiveSkipSegment) — never back while the skip's landing.
+  SkipSegment? _skippedSegment;
 
   /// Audio languages with no copy of what's playing (see
   /// _checkAudioLanguages): greyed out in the Audio menu.

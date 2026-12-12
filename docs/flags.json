@@ -8,8 +8,14 @@
   "ios": {
     "min_required_version": "4.3.7"
   },
-  "latest_version": "4.10.0",
+  "latest_version": "4.10.1",
   "release_notes": [
+    {
+      "version": "4.10.1",
+      "notes": [
+        "Subtitles now pick the copy made for the same kind of video you're watching, so episodes no longer end up a couple of seconds late partway through."
+      ]
+    },
     {
       "version": "4.10.0",
       "notes": [
@@ -43,17 +49,6 @@
         "Subtitles no longer give up after the first couple of minutes, and \"Syncing subtitles…\" stays on screen until they're ready.",
         "The home slideshow shows a film's logo again after a moment's trouble loading it.",
         "The player's buttons sit a little lower, with even space above and below."
-      ]
-    },
-    {
-      "version": "4.9.0",
-      "notes": [
-        "Subtitles get in time much sooner, also when you carry on watching partway through an episode, where they sometimes never got in time before.",
-        "Films with surround sound now get their subtitles in time on phones too.",
-        "On a computer, a click on the film pauses it straight away, and clicks no longer get missed when the mouse moves a little.",
-        "Continue Watching shows the play button on the next episode too, even before you start it.",
-        "On TVs, the \"i\" button on a Continue Watching card lets you open the title or remove it from the row.",
-        "The subtitle list starts with Off and Sinhala, then every other language from A to Z."
       ]
     }
   ]

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter/material.dart';
+import 'package:shimmer/shimmer.dart';
 import '../widgets/app_message.dart';
 import '../widgets/player_route.dart';
 import 'package:share_plus/share_plus.dart';
@@ -1521,8 +1522,10 @@ class _DetailsScreenState extends State<DetailsScreen> {
                                     !movieUnreleased &&
                                     m.isCinemaOnly &&
                                     !_movieCopyFound;
-                                // Still looking for a good copy: Play, with
-                                // a spinner, not to be tapped yet.
+                                // Still looking for a good copy: Play as it
+                                // will look, a soft light sweeping across
+                                // it, not to be tapped yet (owner, 12 Dec
+                                // 2026: it had a small spinner instead).
                                 final movieChecking = cinemaNoCopyYet &&
                                     _movieStreams != null &&
                                     !_movieCopySearchDone;
@@ -1591,12 +1594,19 @@ class _DetailsScreenState extends State<DetailsScreen> {
                                               // Premium Direct Torrent Play Button
                                               Expanded(
                                                 flex: provider != null ? 4 : 3,
-                                                child: Container(
+                                                // Eases from the checking
+                                                // look into whatever the
+                                                // check found.
+                                                child: AnimatedContainer(
+                                                  duration: const Duration(
+                                                      milliseconds: 300),
                                                   height: 50,
                                                   decoration: BoxDecoration(
                                                     color: movieBlocked
                                                         ? Colors.white10
-                                                        : Colors.white,
+                                                        : movieChecking
+                                                            ? _checkingBase
+                                                            : Colors.white,
                                                     borderRadius:
                                                         BorderRadius.circular(
                                                             30),
@@ -1630,24 +1640,16 @@ class _DetailsScreenState extends State<DetailsScreen> {
                                                       borderRadius:
                                                           BorderRadius.circular(
                                                               30),
-                                                      child: Row(
+                                                      child: Stack(
+                                                        fit: StackFit.expand,
+                                                        children: [
+                                                          if (movieChecking)
+                                                            const _CheckingSweep(),
+                                                          Row(
                                                         mainAxisAlignment:
                                                             MainAxisAlignment
                                                                 .center,
                                                         children: [
-                                                          if (movieChecking)
-                                                            const SizedBox
-                                                                .square(
-                                                              dimension: 20,
-                                                              child:
-                                                                  CircularProgressIndicator(
-                                                                strokeWidth:
-                                                                    2.5,
-                                                                color: Colors
-                                                                    .black,
-                                                              ),
-                                                            )
-                                                          else
                                                           Icon(
                                                             movieInCinemas
                                                                 ? Icons
@@ -1697,6 +1699,8 @@ class _DetailsScreenState extends State<DetailsScreen> {
                                                               ),
                                                             ),
                                                           ),
+                                                        ],
+                                                      ),
                                                         ],
                                                       ),
                                                     ),
@@ -3107,6 +3111,33 @@ class _PillInk extends StatelessWidget {
         highlightColor: Colors.black12,
       ),
       child: Material(type: MaterialType.transparency, child: child),
+    );
+  }
+}
+
+/// The Play button's colour while the page checks whether the film can be
+/// played: a light grey, so the light sweeping across it shows.
+const _checkingBase = Color(0xFFD4D4D4);
+
+/// A soft light sweeping across the Play button while the page checks
+/// whether the film can be played, as Home's loading shimmer does: under
+/// the button's icon and words, which stay as they'll be.
+class _CheckingSweep extends StatelessWidget {
+  const _CheckingSweep();
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(30),
+        child: Shimmer.fromColors(
+          baseColor: _checkingBase,
+          highlightColor: Colors.white,
+          period: const Duration(milliseconds: 1400),
+          // Shimmer colours whatever it's given; a black box takes it fully.
+          child: const ColoredBox(color: Colors.black),
+        ),
+      ),
     );
   }
 }

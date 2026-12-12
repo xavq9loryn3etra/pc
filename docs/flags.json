@@ -1,5 +1,5 @@
 {
-  "min_required_version": "4.9.0",
+  "min_required_version": "4.10.0",
   "update_url": "https://popcorn-organization.github.io/popcorn/",
   "update_required_message": "A new version of Popcorn is available. Update now to keep watching.",
   "maintenance_mode_enabled": false,
@@ -8,8 +8,22 @@
   "ios": {
     "min_required_version": "4.3.7"
   },
-  "latest_version": "4.9.3",
+  "latest_version": "4.10.0",
   "release_notes": [
+    {
+      "version": "4.10.0",
+      "notes": [
+        "Skip Intro, Skip Recap and Skip Credits now jump to exactly where the show carries on, even when the intro is short, and the button goes away once pressed.",
+        "While subtitles are being synced, a small spinner shows on the Subtitles button (Settings on phones), so you can see it without opening the menu.",
+        "The subtitle list now opens at the language you've chosen.",
+        "Subtitles that drift out of time in different parts of a film, for example in a different cut or around ad breaks, are now timed part by part.",
+        "On phones, you can swipe up and down for brightness and volume anywhere beside the film, the black bars at the sides included.",
+        "While a title page checks a film, its Play button shows a soft shimmer instead of a spinner.",
+        "On Android TVs, films play more lightly: the TV now puts the picture on screen itself.",
+        "On Windows, Popcorn opens more smoothly and responds to clicks sooner after it starts.",
+        "On Windows, buttons no longer switch between frosted and plain black from one day to the next."
+      ]
+    },
     {
       "version": "4.9.3",
       "notes": [
@@ -40,17 +54,6 @@
         "Continue Watching shows the play button on the next episode too, even before you start it.",
         "On TVs, the \"i\" button on a Continue Watching card lets you open the title or remove it from the row.",
         "The subtitle list starts with Off and Sinhala, then every other language from A to Z."
-      ]
-    },
-    {
-      "version": "4.8.2",
-      "notes": [
-        "Subtitles are ready sooner after a film starts.",
-        "Subtitles that come inside the video are now checked too, and moved if they're out of time. Their sync button works as well.",
-        "On TVs, the screen switches to the film's own speed, so camera pans look smoother. Some TVs go dark for a moment as the film starts.",
-        "On TVs with a soundbar or receiver, Dolby Digital and DTS sound goes straight to it, for the full surround.",
-        "TVs with little memory have more room to spare while a film plays.",
-        "Posters take less memory, so scrolling is smoother on older phones."
       ]
     }
   ]

@@ -304,6 +304,43 @@ void main() {
     bool madeFor(SubtitleTrackData s, String video) =>
         SubtitleService.madeForRelease(s, video);
 
+    test('"WEB-DL" in a name is no release group', () {
+      // The Mentalist S3E8 (12 Dec 2026): "…WEB-DL x265 RZeroX)_Track03"
+      // was taken for group "DL", found in every WEB-DL video's name.
+      final rzerox = sub(
+          'The Mentalist (2008) - S03E08 - Ball of Fire (1080p AMZN WEB-DL x265 RZeroX)_Track03',
+          'RZeroX)_Track03');
+      const video = 'The Mentalist Season 3 S03 720p WEB-DL x265 HEVC Complete\n'
+          'Crazy4TV.com - The.Mentalist.S03E08.720p.WEB-DL.x265.HEVC.Crazy4ad.mkv';
+      expect(madeFor(rzerox, video), isFalse);
+      expect(madeFor(sub('Movie.2020.1080p.Blu-ray.x264', null),
+              'Movie.2020.720p.Blu-ray.x265'), isFalse);
+    });
+
+    test('made from another kind of video; a TV broadcast against not', () {
+      const video = 'The Mentalist Season 3 S03 720p WEB-DL x265 HEVC Complete\n'
+          'Crazy4TV.com - The.Mentalist.S03E08.720p.WEB-DL.x265.HEVC.Crazy4ad.mkv';
+      final hdtv = sub('the.mentalist.s03e08.hdtv.xvid-2hd', '2hd');
+      final ion = sub('The.Mentalist.S03E08.720p.WEB-DL.DD5.1.H.264-iON', 'iON');
+      final dvd = sub('the.mentalist.s03e08.dvdrip.xvid-reward', 'reward');
+      final plain = sub('The Mentalist s03e08', null);
+      expect(SubtitleService.fromOtherSource(hdtv, video), isTrue);
+      expect(SubtitleService.broadcastMismatch(hdtv, video), isTrue);
+      expect(SubtitleService.fromOtherSource(ion, video), isFalse);
+      expect(SubtitleService.fromOtherSource(dvd, video), isTrue);
+      expect(SubtitleService.broadcastMismatch(dvd, video), isFalse);
+      expect(SubtitleService.fromOtherSource(plain, video), isFalse);
+      // A broadcast video, a web copy's subtitles: the reverse.
+      expect(
+          SubtitleService.broadcastMismatch(
+              ion, 'The.Mentalist.S03E08.HDTV.XviD-2HD'),
+          isTrue);
+      expect(
+          SubtitleService.broadcastMismatch(
+              hdtv, 'The.Mentalist.S03E08.720p.HDTV.x264-IMMERSE'),
+          isFalse);
+    });
+
     test('the same group, from the same kind of source', () {
       // Another resolution of the same release: the same cut.
       expect(madeFor(sparks, 'Ant-Man.and.the.Wasp.2018.1080p.BluRay.x264-SPARKS'),

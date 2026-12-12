@@ -86,6 +86,25 @@ void main() {
       expect(evidence.confirms(near, 200, 320), isTrue);
     });
 
+    test("a TV broadcast's copy: two stretches ten minutes apart", () {
+      // The Mentalist S3E8, a web copy, its broadcast (2HD) subtitles,
+      // measured against the sound: +2.05 s from minute 4 to 9, then 0.
+      SubtitleSyncResult at(double d) =>
+          SubtitleSyncResult(delay: d, speed: 1, score: .3, margin: .08);
+      final evidence = SubtitleTimingEvidence(minApart: 600);
+      expect(evidence.confirms(at(2.05), 240, 390), isFalse);
+      // Separate, but in the same few minutes: not enough.
+      expect(evidence.confirms(at(2.05), 390, 540), isFalse);
+      expect(evidence.confirms(at(0.0), 840, 990), isFalse);
+      expect(evidence.confirms(at(-0.05), 1080, 1230), isFalse);
+      // Ten minutes after the first 0: it holds.
+      expect(evidence.confirms(at(-0.1), 1590, 1740), isTrue);
+      // The same two first stretches, any copy else: confirmed.
+      final other = SubtitleTimingEvidence();
+      expect(other.confirms(at(2.05), 240, 390), isFalse);
+      expect(other.confirms(at(2.05), 390, 540), isTrue);
+    });
+
     test('answers that disagree never confirm', () {
       final evidence = SubtitleTimingEvidence();
       for (final (i, d) in [4.8, 15.9, -7.2, 9.1].indexed) {

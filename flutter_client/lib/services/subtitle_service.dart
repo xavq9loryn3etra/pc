@@ -274,6 +274,25 @@ class SubtitleService {
   /// "web", "hdtv", "dvd" — or null.
   static String? sourceOf(String name) => _source(_tokens(name));
 
+  /// Whether [s] was made from another kind of video than [videoName] (its
+  /// torrent's name and file name): both known, and not the same (a TV
+  /// broadcast's for a web copy, a DVD's for a Blu-ray). Never for one made
+  /// for this very file.
+  static bool fromOtherSource(SubtitleTrackData s, String videoName) {
+    if (s.matchesFile) return false;
+    final video = sourceOf(videoName);
+    final release = sourceOf(s.releaseName ?? '');
+    return video != null && release != null && video != release;
+  }
+
+  /// Whether [s] and the video [videoName] are one a TV broadcast and the
+  /// other not: cut differently at the ad breaks, so [s] can be off by
+  /// different amounts in different parts (see
+  /// SubtitleTimingEvidence.minApart).
+  static bool broadcastMismatch(SubtitleTrackData s, String videoName) =>
+      fromOtherSource(s, videoName) &&
+      (sourceOf(videoName) == 'hdtv' || sourceOf(s.releaseName ?? '') == 'hdtv');
+
   /// Whether [s] was made for the release of the video [videoName] (its
   /// torrent's name and file name), as someone downloading a torrent picks
   /// subtitles by its name: the same release group, from the same kind of
@@ -307,7 +326,10 @@ class SubtitleService {
     if (word.length < 2 ||
         RegExp(r'^(\d+[a-z]*|[xh]26[45]|hevc|avc|aac\d*|ac3|dts|ddp?\d*|'
                 r'atmos|truehd|web|webrip|webdl|bluray|bdrip|brrip|hdtv|'
-                r'hdrip|dvdrip|remux|mkv|mp4|srt|eng|english)$')
+                r'hdrip|dvdrip|remux|mkv|mp4|srt|eng|english|'
+                // The end of "WEB-DL", "WEB-DLRip", "Blu-ray", "Web-Rip":
+                // "…AMZN WEB-DL x265 RZeroX)_Track03" isn't group "DL".
+                r'dl|dlrip|ray|rip)$')
             .hasMatch(word)) {
       return null;
     }

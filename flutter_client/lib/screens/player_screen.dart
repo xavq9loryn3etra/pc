@@ -783,6 +783,11 @@ class _PlayerScreenState extends State<PlayerScreen>
   static const _copiesTested = 8;
   static const _stretchesKept = 3;
 
+  /// How far apart (seconds of the video) the two stretches confirming a
+  /// TV broadcast's subtitles for a video that isn't one must be (see
+  /// SubtitleTimingEvidence.minApart): ten minutes.
+  static const double _broadcastApart = 600;
+
   // Once synced, how often (in watching) it's checked again — with more
   // sound, and a copy can drift from the subtitles' partway (His Girl
   // Friday's 25 fps DVD subtitles, on its web copy: 0.3 s early for an

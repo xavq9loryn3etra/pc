@@ -13,6 +13,10 @@ will notice. Keep each line short and free of technical words.
 - A new **middle or first** number (4.5.x → 4.6.0) is a big update: everyone
   older sees the full-screen update when they open the app.
 
+## 4.10.1
+
+- Subtitles now pick the copy made for the same kind of video you're watching, so episodes no longer end up a couple of seconds late partway through.
+
 ## 4.10.0
 - Skip Intro, Skip Recap and Skip Credits now jump to exactly where the show carries on, even when the intro is short, and the button goes away once pressed.
 - While subtitles are being synced, a small spinner shows on the Subtitles button (Settings on phones), so you can see it without opening the menu.

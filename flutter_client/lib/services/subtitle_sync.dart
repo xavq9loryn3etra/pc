@@ -63,6 +63,18 @@ class SubtitleSyncResult {
 /// stretches agreeing by chance is unlikely; one stretch alone can be
 /// confidently wrong (Ghosts S1E7's opening: 30 s out).
 class SubtitleTimingEvidence {
+  /// [minApart]: how far apart, in seconds of the video, the two agreeing
+  /// stretches must be (see [SubtitleTimingEvidence.minApart]).
+  SubtitleTimingEvidence({this.minApart = 0});
+
+  /// How far apart the two agreeing stretches must be: 0 for most copies;
+  /// more for one made from a TV broadcast for a video that isn't (or the
+  /// reverse), whose timing can change at each ad break. The Mentalist
+  /// S3E8 (12 Dec 2026): a broadcast copy was 2 s late from minute 4 to 9
+  /// and right after; two stretches in those minutes agreed on 2 s, and it
+  /// was shown 2 s late for the rest of the episode.
+  final double minApart;
+
   /// The least a stretch's answer needs to count at all: a clear peak, not
   /// noise. Street Fighter on the S10 (23 Nov 2026): the right copy's
   /// answers had margins of 0.06–0.07; a copy that fits nowhere agreed with
@@ -108,7 +120,7 @@ class SubtitleTimingEvidence {
     ));
     if (_history.length > _historyKept) _history.removeAt(0);
     final agreed = _samples.any((sample) =>
-        (start >= sample.end || end <= sample.start) &&
+        (start - sample.end >= minApart || sample.start - end >= minApart) &&
         (sample.result.delay - result.delay).abs() <= 0.4 &&
         (sample.result.speed - result.speed).abs() < 0.001);
     if (agreed) {

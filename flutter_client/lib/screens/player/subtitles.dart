@@ -1269,6 +1269,36 @@ extension _PlayerSubtitles on _PlayerScreenState {
     return false;
   }
 
+  /// The video's names, as subtitle releases are compared with.
+  String get _videoNames => '${_currentStream.title}\n${_currentStream.name}';
+
+  /// [shown] (timed) was made from another kind of video than the one
+  /// playing (a TV broadcast's for a web copy): the language's copies made
+  /// from the same kind as the video, not yet timed, to go on testing — one
+  /// that's timed takes over (it comes first: see SubtitleService.rank).
+  /// The Mentalist S3E8 (12 Dec 2026): a broadcast copy passed first, and
+  /// the web copy that fitted the whole episode was never tried again.
+  List<SubtitleTrackData> _betterCopiesToTest(SubtitleTrackData shown) {
+    final source = shown.translatedFrom ?? shown;
+    if (source.isEmbedded ||
+        !SubtitleService.fromOtherSource(source, _videoNames)) {
+      return const [];
+    }
+    final video = SubtitleService.sourceOf(_videoNames);
+    final language = _getLanguageName(source.lang);
+    return [
+      for (final s in _externalSubtitles)
+        if (s.id != source.id &&
+            s.url.isNotEmpty &&
+            !_rejectedSubtitles.contains(s.id) &&
+            _kindOf(s) != SubtitleKind.signsOnly &&
+            !_isTimed(s) &&
+            _getLanguageName(s.lang) == language &&
+            SubtitleService.sourceOf(s.releaseName ?? '') == video)
+          s,
+    ].take(_PlayerScreenState._copiesTested).toList();
+  }
+
   /// The subtitles' timing, checked by listening while the video plays: a
   /// second, silent player decodes a stretch of the sound already
   /// downloaded (watched, or buffered ahead) — the one with the most
@@ -1307,16 +1337,22 @@ extension _PlayerSubtitles on _PlayerScreenState {
     if (now.isBefore(_nextSyncLook)) return;
     _nextSyncLook = now.add(const Duration(seconds: 2));
     final timed = _autoSynced.contains(track.id);
+    // Shown, but made from another kind of video: copies made from the
+    // video's kind still tested (see _betterCopiesToTest), listening as
+    // often as while none is timed.
+    final better =
+        timed ? _betterCopiesToTest(track) : const <SubtitleTrackData>[];
     // Sound already heard: the copies (a language just picked) against it,
     // at once.
-    if (!timed &&
-        _heardStretches.any((h) => h.url == _streamUrl) &&
-        _untested(_copiesToTest(track))) {
+    if (_heardStretches.any((h) => h.url == _streamUrl) &&
+        (timed ? _untested(better) : _untested(_copiesToTest(track)))) {
       unawaited(_testCopies());
       return;
     }
     if (!_isPlaying || _isBuffering) return;
-    if (timed) {
+    if (timed && better.isNotEmpty) {
+      if (pos < _nextListenAt) return;
+    } else if (timed) {
       final tried = _autoSyncTries[track.id];
       if (tried != null && pos < tried.next) return;
     } else if (pos < _nextListenAt) {
@@ -1765,10 +1801,15 @@ extension _PlayerSubtitles on _PlayerScreenState {
         } else {
           _autoSyncTries[track.id] =
               (tries: 0, next: _currentPosition + _autoSyncRecheckEvery);
+          _nextListenAt = _currentPosition + _PlayerScreenState._listenGap;
         }
       }
     }
-    if (checking && mounted && _streamUrl == url) await _testCopies();
+    if (mounted &&
+        _streamUrl == url &&
+        (checking || _betterCopiesToTest(track).isNotEmpty)) {
+      await _testCopies();
+    }
     SchedulerBinding.instance.removeTimingsCallback(onFrames);
     final droppedNow = mounted ? await dropped() - droppedBefore : 0;
     print('[frames] while listening: $frames frames, $late over 16 ms, '
@@ -2066,8 +2107,14 @@ extension _PlayerSubtitles on _PlayerScreenState {
   /// the timing its releases had in an earlier episode (see
   /// _seriesTimingKey), so one listen agreeing confirms it.
   SubtitleTimingEvidence _evidenceFor(SubtitleTrackData c) {
-    final evidence = SubtitleTimingEvidence();
-    final key = _seriesTimingKey(c);
+    // A TV broadcast's copy for a video that isn't (or the reverse): two
+    // stretches far apart, as its timing can change at each ad break; and
+    // not from an earlier episode, cut at other places.
+    final broadcast = !c.isEmbedded &&
+        SubtitleService.broadcastMismatch(c, _videoNames);
+    final evidence = SubtitleTimingEvidence(
+        minApart: broadcast ? _PlayerScreenState._broadcastApart : 0);
+    final key = broadcast ? null : _seriesTimingKey(c);
     final known = key == null ? null : _seriesTimings?[key];
     if (known != null) {
       evidence.seed(known.delay, known.speed);
@@ -2151,9 +2198,13 @@ extension _PlayerSubtitles on _PlayerScreenState {
   /// none of the language's fitting, the panel says so.
   Future<void> _testCopies() async {
     final track = _selectedSubtitle;
-    if (_testingCopies || track == null || _isTimed(track)) return;
+    if (_testingCopies || track == null) return;
+    // Timed already: only copies made from the video's kind, when the one
+    // shown isn't (see _betterCopiesToTest).
+    final better = _isTimed(track) ? _betterCopiesToTest(track) : null;
+    if (better != null && better.isEmpty) return;
     final url = _streamUrl;
-    final copies = _copiesToTest(track);
+    final copies = better ?? _copiesToTest(track);
     if (copies.isEmpty) return;
     _testingCopies = true;
     final confirmed = <SubtitleTrackData>[];

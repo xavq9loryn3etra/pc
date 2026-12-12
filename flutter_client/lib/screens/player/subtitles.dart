@@ -311,6 +311,7 @@ extension _PlayerSubtitles on _PlayerScreenState {
     _retimedPaths.clear();
     _driftPaths.clear();
     _driftPoints.clear();
+    _slicePlans.clear();
   }
 
   /// Everything learnt about subtitles' timing: it was for one file (another
@@ -620,6 +621,13 @@ extension _PlayerSubtitles on _PlayerScreenState {
       if (saved == null) continue;
       _autoSynced.add(s.id);
       _subtitleTimings[s.id] = (delay: saved.delay, speed: saved.speed);
+      // Kept in slices: its file retimed to them again.
+      final pieces = store.piecesOf(_timingKey(s));
+      if (pieces != null) {
+        unawaited(_applySlicedTiming(
+            s, SubtitleSlices.fromPoints(saved.speed, pieces),
+            remember: false));
+      }
     }
   }
 
@@ -1335,6 +1343,10 @@ extension _PlayerSubtitles on _PlayerScreenState {
       available: _downloadedRanges(pos),
       length: _PlayerScreenState._listenLength.inMilliseconds / 1000,
       heard: _listened,
+      // Two answers disagree: the next heard near the latest, to tell a
+      // jump in the subtitle's timing from a stray answer (see
+      // _applySlicedTiming).
+      near: _autoSyncSeen[track.id]?.listenNear,
     );
     if (stretch == null) return;
     _autoSync(track, from: stretch.start, to: stretch.end);
@@ -1779,11 +1791,28 @@ extension _PlayerSubtitles on _PlayerScreenState {
     final evidence =
         _autoSyncSeen.putIfAbsent(track.id, SubtitleTimingEvidence.new);
     if (!evidence.confirms(result, start, end)) return;
+    // Off by different amounts in different parts: in slices.
+    if (await _applySlicedTiming(track, evidence.slices(cues))) return;
     final delay = (result.delay * 100).round() / 100;
     final selected = _selectedSubtitle?.id == track.id;
-    final now = selected
+    var now = selected
         ? (delay: _subtitleDelaySeconds, speed: _subtitleSpeed)
         : _subtitleTimings[track.id];
+    // Its file carries the timing (in slices, or drifting): the timing
+    // there, not the player's none.
+    final points = _driftPoints[track.id];
+    final overall = _subtitleTimings['drift:${track.id}'];
+    if (_driftPaths.containsKey(track.id) &&
+        overall != null &&
+        points != null &&
+        points.isNotEmpty) {
+      final own = (start + end) / 2 - result.delay;
+      var here = points.first;
+      for (final p in points) {
+        if ((p.at - own).abs() < (here.at - own).abs()) here = p;
+      }
+      now = (delay: here.delay, speed: overall.speed);
+    }
     if (now != null &&
         (now.delay - delay).abs() < _PlayerScreenState._autoSyncMinChange &&
         (now.speed - result.speed).abs() < 0.001) {
@@ -1819,14 +1848,17 @@ extension _PlayerSubtitles on _PlayerScreenState {
     }
     final strong = result.score >= 0.15 && result.margin >= 0.05;
     if (!strong || (result.speed - timing.speed).abs() > 0.001) return false;
+    // Points are along the subtitle's own time (as TimingMap reads them,
+    // and slices' jumps are placed): the video's less the delay there.
+    final own = at - result.delay;
     var here = points.first;
     for (final p in points) {
-      if ((p.at - at).abs() < (here.at - at).abs()) here = p;
+      if ((p.at - own).abs() < (here.at - own).abs()) here = p;
     }
     final off = (result.delay - here.delay).abs();
     if (off > _PlayerScreenState._driftReach) return false;
     points
-      ..add((at: at, delay: (result.delay * 100).round() / 100))
+      ..add((at: own, delay: (result.delay * 100).round() / 100))
       ..sort((a, b) => a.at.compareTo(b.at));
     if (points.length > 40) points.removeAt(0);
     if (off < _PlayerScreenState._autoSyncMinChange) {
@@ -1876,6 +1908,79 @@ extension _PlayerSubtitles on _PlayerScreenState {
       _subtitleTimings['drift:${track.id}'] = timing;
     } catch (e) {
       print('[sync] retiming for drift failed: $e');
+    }
+    return true;
+  }
+
+  /// [slices] for [track] — off by different amounts in different parts of
+  /// the film, each part's timing confirmed by two separate stretches (see
+  /// SubtitleSlicing) — taken: its file retimed slice by slice (the jumps
+  /// at the longest pauses between lines), kept (with the delay of the
+  /// slice playing, which is what older app versions and the Sinhala made
+  /// from it go by), and shown if it's the one on screen. Later drift is
+  /// followed within each slice (_followDrift). Whether it was taken: not
+  /// for null (one timing), the same slices again, Sinhala made from
+  /// English, or a copy retimed against references.
+  Future<bool> _applySlicedTiming(
+      SubtitleTrackData track, SubtitleSlices? slices,
+      {bool remember = true}) async {
+    if (slices == null ||
+        track.translatedFrom != null ||
+        _retimedPaths.containsKey(track.id)) {
+      return false;
+    }
+    final had = _slicePlans[track.id];
+    if (had != null && had.sameAs(slices)) return false;
+    final url = _streamUrl;
+    final here = (delay: slices.delayAt(_currentPosition.inMilliseconds / 1000),
+        speed: slices.speed);
+    print('[sync] ${track.lang} ${track.id} in slices: $slices');
+    try {
+      final text = await _subtitleText(track);
+      final map = slices.map;
+      final retimed = SubtitleRetime.retime(text, map);
+      final ext = text.contains('[Events]')
+          ? 'ass'
+          : text.trimLeft().startsWith('WEBVTT')
+              ? 'vtt'
+              : 'srt';
+      final temp = await getTemporaryDirectory();
+      final file = File('${temp.path}${Platform.pathSeparator}'
+          'popcorn_slices_${track.id}_${DateTime.now().millisecondsSinceEpoch}.$ext');
+      await file.writeAsString(retimed);
+      if (!mounted || _streamUrl != url) {
+        await file.delete();
+        return true;
+      }
+      final old = _driftPaths[track.id];
+      _driftPaths[track.id] = file.path;
+      if (old != null) File(old).delete().ignore();
+      _slicePlans[track.id] = slices;
+      _autoSynced.add(track.id);
+      // The file carries the timing; the player none (see _followDrift).
+      _subtitleTimings[track.id] = (delay: 0.0, speed: 1.0);
+      _subtitleTimings['drift:${track.id}'] = here;
+      _driftPoints[track.id] = [...map.points];
+      _autoSyncTries[track.id] =
+          (tries: 0, next: _currentPosition + _autoSyncRecheckEvery);
+      if (remember) {
+        unawaited(SubtitleTimingStore()
+            .remember(_timingKey(track), here, pieces: map.points));
+      }
+      if (_selectedSubtitle?.id == track.id) {
+        _updateState(() {
+          _subtitleDelaySeconds = 0;
+          _subtitleSpeed = 1;
+        });
+        await _applySubtitleTimingToMpv();
+        await _applySubtitleTrackToPlayer(track);
+      } else if (_selectedSubtitle?.translatedFrom?.id == track.id) {
+        // The Sinhala shown is made from it: the slice playing's timing.
+        await _followSourceTiming();
+      }
+    } catch (e) {
+      print('[sync] retiming in slices failed: $e');
+      return false;
     }
     return true;
   }
@@ -1980,9 +2085,10 @@ extension _PlayerSubtitles on _PlayerScreenState {
     _autoSynced.add(track.id);
     _subtitleTimings[track.id] = timing;
     _subtitleTimings.remove('drift:${track.id}');
+    _slicePlans.remove(track.id);
     // One timing for the film again: points along it start afresh.
     _driftPoints[track.id] = [
-      if (at != null) (at: at, delay: timing.delay),
+      if (at != null) (at: at - timing.delay, delay: timing.delay),
     ];
     final drifted = _driftPaths.remove(track.id);
     if (drifted != null) File(drifted).delete().ignore();
@@ -2112,6 +2218,11 @@ extension _PlayerSubtitles on _PlayerScreenState {
           final evidence =
               _autoSyncSeen.putIfAbsent(c.id, () => _evidenceFor(c));
           if (!evidence.confirms(r, h.start, h.end)) continue;
+          if (await _applySlicedTiming(c, evidence.slices(cues[c.id]!))) {
+            confirmed.add(c);
+            if (!mounted || _streamUrl != url) return;
+            continue;
+          }
           print('[sync] ${c.lang} ${c.id} timed: two stretches agree on '
               '${r.delay.toStringAsFixed(2)} s');
           await _applyConfirmedTiming(
@@ -2531,6 +2642,16 @@ extension _PlayerSubtitles on _PlayerScreenState {
       if (saved != null) {
         timing = (delay: saved.delay, speed: saved.speed);
         _autoSynced.add(track.id);
+        // Kept in slices: shown at the slice's delay meanwhile, then its
+        // file retimed to them.
+        final pieces = SubtitleTimingStore().piecesOf(_timingKey(track));
+        if (pieces != null) {
+          Future<void>.delayed(
+              Duration.zero,
+              () => _applySlicedTiming(
+                  track, SubtitleSlices.fromPoints(saved.speed, pieces),
+                  remember: false));
+        }
       }
     }
     // Sinhala made from English: the English's lines at the very same

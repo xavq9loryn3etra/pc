@@ -57,6 +57,7 @@ import '../services/episode_numbering.dart';
 import '../services/gemini_key_service.dart';
 import '../widgets/gemini_key_form.dart';
 import '../services/subtitle_retime.dart';
+import '../services/subtitle_slicing.dart';
 import '../services/subtitle_sync.dart';
 import '../services/subtitle_line_match.dart';
 import '../services/window_full_screen.dart';
@@ -404,6 +405,11 @@ class _PlayerScreenState extends State<PlayerScreen>
   // by piece to them (see _followDrift).
   final Map<String, List<({double at, double delay})>> _driftPoints = {};
   final Map<String, String> _driftPaths = {};
+  // A copy off by different amounts in different parts of the film (a
+  // different cut, ad breaks): its slices, each confirmed by two stretches
+  // (see _applySlicedTiming). Its file is retimed to them, kept with the
+  // drifting ones' (_driftPaths), and drift is then followed within each.
+  final Map<String, SubtitleSlices> _slicePlans = {};
   // Series: subtitle timings confirmed for earlier episodes, by show and
   // the video's and subtitle's releases (see _seriesTimingKey).
   Map<String, ({double delay, double speed})>? _seriesTimings;

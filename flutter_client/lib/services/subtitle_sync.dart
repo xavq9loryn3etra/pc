@@ -6,6 +6,8 @@ import 'dart:typed_data';
 
 import 'package:media_kit/media_kit.dart';
 
+import 'subtitle_slicing.dart';
+
 /// One subtitle's time on screen, in the subtitle file's own seconds.
 class SubtitleCue {
   final double start;
@@ -75,6 +77,11 @@ class SubtitleTimingEvidence {
 
   final _samples = <({double start, double end, SubtitleSyncResult result})>[];
 
+  /// Every answer that counted, kept through confirmations (the latest
+  /// [_historyKept]): what [slices] goes by.
+  final _history = <HeardTiming>[];
+  static const int _historyKept = 24;
+
   /// How many stretches have given an answer that counts.
   int get heard => _samples.length;
 
@@ -93,6 +100,13 @@ class SubtitleTimingEvidence {
   /// true when another, separate stretch already agreed.
   bool confirms(SubtitleSyncResult result, double start, double end) {
     if (result.score < minScore || result.margin < minMargin) return false;
+    _history.add((
+      start: start,
+      end: end,
+      delay: result.delay,
+      speed: result.speed,
+    ));
+    if (_history.length > _historyKept) _history.removeAt(0);
     final agreed = _samples.any((sample) =>
         (start >= sample.end || end <= sample.start) &&
         (sample.result.delay - result.delay).abs() <= 0.4 &&
@@ -105,6 +119,17 @@ class SubtitleTimingEvidence {
     }
     return agreed;
   }
+
+  /// The subtitle in slices, when the stretches heard show it off by
+  /// different amounts in different parts of the film, each confirmed by
+  /// two stretches (see SubtitleSlicing.plan); null when it's one timing.
+  /// [cues]: the subtitle's lines, for where to cut.
+  SubtitleSlices? slices(List<SubtitleCue> cues) =>
+      SubtitleSlicing.plan(_history, cues);
+
+  /// Where to listen next to settle a disagreement (see
+  /// SubtitleSlicing.listenNear), or null.
+  double? get listenNear => SubtitleSlicing.listenNear(_history);
 }
 
 /// Lines subtitles up with a video's sound, in any language: not by what's
@@ -194,11 +219,18 @@ abstract final class SubtitleSync {
   /// in [cues] (their own times: near enough, as a copy's subtitles are
   /// seconds out at most). Fights and music tell nothing; dialogue does.
   /// Null when no such stretch is long enough yet.
+  ///
+  /// With [near] (seconds of the video: a stretch whose answer disagreed
+  /// with the one before, see SubtitleTimingEvidence.listenNear), the
+  /// stretch nearest it among those with a fair share of talking (at least
+  /// [_nearTalk] of the most): two neighbours agreeing show a jump in the
+  /// subtitle's timing there, rather than a stray answer.
   static ({double start, double end})? bestStretch({
     required List<SubtitleCue> cues,
     required List<({double start, double end})> available,
     required double length,
     List<({double start, double end})> heard = const [],
+    double? near,
   }) {
     // What's free: the available stretches, less what's been heard.
     var free = [
@@ -218,6 +250,7 @@ abstract final class SubtitleSync {
     }
     ({double start, double end})? best;
     var bestTalk = -1.0;
+    final tried = <({double start, double end, double talk})>[];
     for (final f in free) {
       if (f.end - f.start < length) continue;
       for (var s = f.start;; s += 10) {
@@ -228,6 +261,7 @@ abstract final class SubtitleSync {
           if (c.end <= s || c.start >= e) continue;
           talk += math.min(c.end, e) - math.max(c.start, s);
         }
+        tried.add((start: s, end: e, talk: talk));
         if (talk > bestTalk) {
           bestTalk = talk;
           best = (start: s, end: e);
@@ -235,8 +269,18 @@ abstract final class SubtitleSync {
         if (s + length >= f.end) break;
       }
     }
+    if (near != null && best != null) {
+      double away(({double start, double end, double talk}) t) =>
+          ((t.start + t.end) / 2 - near).abs();
+      final fair = tried.where((t) => t.talk >= bestTalk * _nearTalk);
+      final nearest = fair.reduce((a, b) => away(b) < away(a) ? b : a);
+      return (start: nearest.start, end: nearest.end);
+    }
     return best;
   }
+
+  /// See [bestStretch]'s near.
+  static const double _nearTalk = 0.6;
 
   // ─── Subtitles ───
 

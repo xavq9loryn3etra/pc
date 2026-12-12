@@ -9,6 +9,10 @@ import 'sync/sync_ledger.dart';
 /// and sub-speed.
 typedef SubtitleTiming = ({double delay, double speed});
 
+/// A point of a sliced timing: from about [at] (the subtitle's own time ×
+/// speed), [delay] (see SubtitleSlices).
+typedef SubtitlePiece = ({double at, double delay});
+
 /// The subtitle timings that listening confirmed, per copy (torrent) and
 /// subtitle file: next time that copy plays with that subtitle, it's in
 /// time at once. The same copy is the same file on every device, so they
@@ -119,8 +123,35 @@ class SubtitleTimingStore {
     if (raw is! Map) return null;
     final d = raw['d'], s = raw['s'], t = raw['t'];
     if (d is! num || s is! num || t is! num) return null;
-    return {'d': d.toDouble(), 's': s.toDouble(), 't': t.toInt()};
+    final pieces = _piecesFrom(raw['p']);
+    return {
+      'd': d.toDouble(),
+      's': s.toDouble(),
+      't': t.toInt(),
+      if (pieces != null) 'p': _piecesJson(pieces),
+    };
   }
+
+  /// A subtitle in slices (see SubtitleSlices): its timing points, kept as
+  /// `p: [[at, delay], …]` beside `d` and `s` — which older app versions
+  /// go by alone (they read nothing else, so a sliced timing is one delay
+  /// to them, as before slices).
+  static List<SubtitlePiece>? _piecesFrom(Object? raw) {
+    if (raw is! List || raw.length < 2) return null;
+    final out = <SubtitlePiece>[];
+    for (final p in raw) {
+      if (p is! List || p.length != 2 || p[0] is! num || p[1] is! num) {
+        return null;
+      }
+      out.add((at: (p[0] as num).toDouble(), delay: (p[1] as num).toDouble()));
+    }
+    return out;
+  }
+
+  static List<List<double>> _piecesJson(List<SubtitlePiece> pieces) => [
+        for (final p in pieces)
+          [(p.at * 1000).round() / 1000, (p.delay * 100).round() / 100],
+      ];
 
   // --- The player's ---
 
@@ -140,18 +171,30 @@ class SubtitleTimingStore {
     );
   }
 
-  /// Keeps [timing] as confirmed for [key].
-  Future<void> remember(String key, SubtitleTiming timing) async {
+  /// The slices kept with [key]'s timing (see [remember]), or null when
+  /// it's one delay.
+  List<SubtitlePiece>? piecesOf(String key) =>
+      _piecesFrom(_timings[keyOf(key)]?['p']);
+
+  /// Keeps [timing] for [key] — with [pieces] when the subtitle is in
+  /// slices ([timing] is then the one older app versions use).
+  Future<void> remember(String key, SubtitleTiming timing,
+      {List<SubtitlePiece>? pieces}) async {
     await init();
     final k = keyOf(key);
     final have = _timings[k];
-    if (have != null && have['d'] == timing.delay && have['s'] == timing.speed) {
+    final piecesJson = pieces == null ? null : _piecesJson(pieces);
+    if (have != null &&
+        have['d'] == timing.delay &&
+        have['s'] == timing.speed &&
+        jsonEncode(have['p']) == jsonEncode(piecesJson)) {
       return;
     }
     _timings[k] = {
       'd': timing.delay,
       's': timing.speed,
       't': SyncLedger().now(),
+      if (piecesJson != null) 'p': piecesJson,
     };
     SyncLedger().touch(section, k);
     _trim();
@@ -200,14 +243,18 @@ class SubtitleTimingStore {
 
   // --- Sync (see SyncBridge) ---
 
-  /// Every timing kept, as synced items: key → `{t, v: {d, s}}`.
+  /// Every timing kept, as synced items: key → `{t, v: {d, s, p?}}`.
   Future<Map<String, Map<String, dynamic>>> exportForSync() async {
     await init();
     return {
       for (final e in _timings.entries)
         e.key: {
           't': e.value['t'],
-          'v': {'d': e.value['d'], 's': e.value['s']},
+          'v': {
+            'd': e.value['d'],
+            's': e.value['s'],
+            if (e.value['p'] != null) 'p': e.value['p'],
+          },
         },
     };
   }
@@ -219,7 +266,8 @@ class SubtitleTimingStore {
     for (final e in items.entries) {
       final v = e.value['v'];
       final entry = v is Map
-          ? _entryFrom({'d': v['d'], 's': v['s'], 't': e.value['t']})
+          ? _entryFrom(
+              {'d': v['d'], 's': v['s'], 'p': v['p'], 't': e.value['t']})
           : null;
       if (entry != null) next[e.key] = entry;
     }

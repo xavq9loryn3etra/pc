@@ -50,6 +50,7 @@ import 'services/trending_service.dart';
 import 'services/tv_device.dart';
 import 'services/smooth_wheel_binding.dart';
 import 'services/visual_effects_service.dart';
+import 'services/video_chip.dart';
 import 'services/window_full_screen.dart';
 import 'services/update_installer.dart';
 import 'services/windows_app_folder.dart';
@@ -171,6 +172,8 @@ void main() async {
   // Which copies have subtitles built in, and the subtitle language, for
   // ranking copies (StreamResolver).
   await _initStep('BuiltInSubtitles', BuiltInSubtitles.init);
+  // Whether films play the video chip's way (a TV), read before any plays.
+  await _initStep('VideoChip', VideoChip.init);
   // Syncing with Google Drive, if it's on — after everything it syncs has
   // loaded. Its first sync starts at once, in the background, while the
   // splash plays, so Home usually opens with the lists up to date.

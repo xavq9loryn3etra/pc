@@ -27,6 +27,19 @@ extension _PlayerStreaming on _PlayerScreenState {
     }
   }
 
+  /// The chip's way (VideoChip) can't show a film the chip doesn't decode
+  /// itself: today's way, at once. Judged only once the chip's output is
+  /// up — before the screen's surface is there, mpv opens the decoder on
+  /// the processor ("no") as a matter of course.
+  Future<void> _checkChip() async {
+    if (!_chip || _chipFellBack || !mounted) return;
+    if (_chipOutput != 'mediacodec_embed' || _chipDecoder != 'no') return;
+    _chipFellBack = true;
+    if (!await VideoChip.fallBack(player, 'the chip can\'t decode this film')) {
+      _chipFellBack = false; // No surface yet: judged again when it is.
+    }
+  }
+
   Future<void> _setUpPlayer() async {
     _loadSubtitles();
     _checkAudioLanguages();
@@ -51,8 +64,34 @@ extension _PlayerStreaming on _PlayerScreenState {
     // Which subtitle tracks are on, in the log ([subtitles] sid / secondary).
     // Whether the video chip decodes the picture ("no": the processor
     // does), in the log.
-    await mpv.observeProperty(
-        'hwdec-current', (v) async => print('[video] decoder: chip $v'));
+    await mpv.observeProperty('hwdec-current', (v) async {
+      print('[video] decoder: chip $v');
+      _chipDecoder = v;
+      await _checkChip();
+    });
+    // How the picture reaches the screen, in the log; and after a fall
+    // back, kept on today's way: media_kit puts its first choice back
+    // whenever the screen's surface is made again (the app hidden and
+    // shown).
+    await mpv.observeProperty('current-vo', (v) async {
+      print('[video] output: $v');
+      _chipOutput = v;
+      if (_chipFellBack && v == 'mediacodec_embed' && mounted) {
+        await VideoChip.fallBack(player, 'the output came back');
+      }
+      await _checkChip();
+    });
+    // Frames dropped so far, in the log every 30 s while it plays.
+    _frameDropLog = Timer.periodic(const Duration(seconds: 30), (_) async {
+      if (!mounted || !_isPlaying) return;
+      try {
+        final shown = await mpv.getProperty('frame-drop-count');
+        final decoder = await mpv.getProperty('decoder-frame-drop-count');
+        final late = await mpv.getProperty('vo-delayed-frame-count');
+        print('[video] dropped: output $shown, decoder $decoder, '
+            'late $late (${_chip && !_chipFellBack ? 'chip' : 'gpu'})');
+      } catch (_) {}
+    });
     for (final p in ['sid', 'secondary-sid']) {
       await mpv.observeProperty(p, (v) async => print('[subtitles] $p = $v'));
     }

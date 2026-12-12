@@ -34,6 +34,7 @@ import '../services/torrent/torrent_storage_service.dart';
 import '../services/torrent/trim_point.dart';
 import '../services/tmdb_service.dart';
 import '../services/display_rate.dart';
+import '../services/video_chip.dart';
 import '../services/tv_device.dart';
 import '../services/visual_effects_service.dart';
 import '../services/landscape_side.dart';
@@ -122,6 +123,13 @@ class _PlayerScreenState extends State<PlayerScreen>
     with WidgetsBindingObserver, TickerProviderStateMixin {
   late final Player player;
   late final VideoController controller;
+  // Whether the video chip puts the picture on screen itself (VideoChip),
+  // and whether this film fell back to today's way.
+  final bool _chip = VideoChip.wanted;
+  bool _chipFellBack = false;
+  String _chipOutput = '';
+  String _chipDecoder = '';
+  Timer? _frameDropLog;
 
   // True when we auto-paused for backgrounding, so we only auto-resume
   // playback that we paused ourselves (not a pause the user chose manually
@@ -862,7 +870,11 @@ class _PlayerScreenState extends State<PlayerScreen>
 
     // Initialize media_kit Player
     player = Player();
-    controller = VideoController(player);
+    controller = VideoController(
+      player,
+      configuration: VideoChip.configuration(chip: _chip),
+    );
+    if (_chip) unawaited(VideoChip.started());
 
     _initPlayer();
     _subscribeToTorrent(_torrentId);
@@ -1031,6 +1043,8 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   @override
   void dispose() {
+    _frameDropLog?.cancel();
+    if (_chip) unawaited(VideoChip.ended());
     HardwareKeyboard.instance.removeHandler(_onHardwareKey);
     WidgetsBinding.instance.removeObserver(this);
     _discardRetimedFiles();

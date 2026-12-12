@@ -35,7 +35,9 @@ class SyncData {
   ///   in [extra] when they read a page and leave it out of their own.
   /// - `subtitle_timings`: subtitle timings that listening confirmed, per
   ///   copy (SubtitleTimingStore) — key `<infohash>_<subtitle id>`, value
-  ///   `{d: delay, s: speed}` (mpv's sub-delay in seconds and sub-speed).
+  ///   `{d: delay, s: speed}` (mpv's sub-delay in seconds and sub-speed),
+  ///   and `p: [[at, delay], …]` for a subtitle in slices (SubtitleSlices;
+  ///   versions before it read `d` and `s` alone).
   ///   Older app versions carry it in [extra] the same way.
   static const List<String> sections = [
     'list',

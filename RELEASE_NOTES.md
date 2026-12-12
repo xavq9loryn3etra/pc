@@ -13,6 +13,17 @@ will notice. Keep each line short and free of technical words.
 - A new **middle or first** number (4.5.x → 4.6.0) is a big update: everyone
   older sees the full-screen update when they open the app.
 
+## 4.10.0
+- Skip Intro, Skip Recap and Skip Credits now jump to exactly where the show carries on, even when the intro is short, and the button goes away once pressed.
+- While subtitles are being synced, a small spinner shows on the Subtitles button (Settings on phones), so you can see it without opening the menu.
+- The subtitle list now opens at the language you've chosen.
+- Subtitles that drift out of time in different parts of a film, for example in a different cut or around ad breaks, are now timed part by part.
+- On phones, you can swipe up and down for brightness and volume anywhere beside the film, the black bars at the sides included.
+- While a title page checks a film, its Play button shows a soft shimmer instead of a spinner.
+- On Android TVs, films play more lightly: the TV now puts the picture on screen itself.
+- On Windows, Popcorn opens more smoothly and responds to clicks sooner after it starts.
+- On Windows, buttons no longer switch between frosted and plain black from one day to the next.
+
 ## 4.9.3
 - On Windows, Popcorn no longer sometimes stays running in the background after you close it, which stopped it from opening again until it was ended in Task Manager.
 

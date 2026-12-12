@@ -22,7 +22,8 @@ import 'tv_device.dart';
 ///  * out of sight, by GlassProbe behind the mode selector — so a slow
 ///    phone has plain glass before its first page with glass on it
 ///    ([needsProbe], [probeResult]);
-///  * all along, from the frames the app really draws ([_watch]): a phone
+///  * all along, from the frames the app really draws ([_watch]; not on a
+///    computer, judged by the probe alone): a phone
 ///    clearly struggling switches; one only slightly behind, in two
 ///    separate sessions — a phone can just be busy or hot for a while —
 ///    unless the probe found it had room to spare ([_roomy]).
@@ -109,10 +110,19 @@ class VisualEffectsService {
     }
     _update();
     _followPowerSave();
+    // A computer is judged by the probe alone: its frames are held up now
+    // and then by the system putting them on screen, not by the glass, and
+    // the watcher took those for slowness — a PC went plain glass for a
+    // launch or two, then frosted again (owner, 12 Dec 2026). Any computer
+    // that runs the app draws the glass easily.
+    if (_isComputer) return;
     // Not straight away: the first seconds after launch (loading the
     // home, decoding its pictures) are slow on any phone.
     Timer(const Duration(seconds: 5), _watch);
   }
+
+  static bool get _isComputer =>
+      Platform.isWindows || Platform.isMacOS || Platform.isLinux;
 
   /// GlassProbe's verdict: whether the blur was too slow on this phone,
   /// and its typical frame's share of the frame's time ([share]).

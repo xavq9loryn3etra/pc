@@ -203,12 +203,18 @@ void main() async {
   // Not awaited: this spins up the native libtorrent engine (DHT bootstrap,
   // tracker connections), which isn't needed until the user actually starts
   // streaming something. Awaiting it here delayed the first frame on every
-  // cold start, even for users who just want to browse. streamMagnet()
-  // already awaits init() itself if it hasn't finished by the time it's needed.
-  // Then the downloads limit catches up on what the last run left over.
-  unawaited(TorrentEngineService.instance
-      .init()
-      .then((_) => TorrentStorageService.enforceLimit()));
+  // cold start, even for users who just want to browse. And not straight
+  // away either: part of it runs on the thread that draws the screen, so
+  // it waits until the first screens are up (owner, 12 Dec 2026: the
+  // Windows app stuttered as it opened). Anything that needs it sooner
+  // starts it itself (connect() awaits init()). Then the downloads limit
+  // catches up on what the last run left over.
+  unawaited(Future.delayed(
+    _engineStartDelay,
+    () => TorrentEngineService.instance
+        .init()
+        .then((_) => TorrentStorageService.enforceLimit()),
+  ));
 
   try {
     await dotenv.load(fileName: ".env");
@@ -260,6 +266,10 @@ Future<void> _initStep(String name, Future<void> Function() step) async {
 }
 
 const _stepTimeLimit = Duration(seconds: 15);
+
+/// How long after start-up the torrent engine starts, if nothing has
+/// needed it sooner.
+const _engineStartDelay = Duration(seconds: 5);
 
 /// On Windows the settings live in one JSON file, rewritten as they change.
 /// One cut short (a crash or power cut mid-write) made reading the settings
@@ -417,6 +427,13 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  /// How long the splash waits for the mode picker's first picture. On
+  /// Windows, briefly: the splash ignores clicks, and waiting longer read
+  /// as the app not taking clicks as it opened (owner, 12 Dec 2026).
+  static final _selectorWarmLimit = Platform.isWindows
+      ? const Duration(milliseconds: 1500)
+      : const Duration(seconds: 4);
+
   Future<void> _warmUpSelector() async {
     final context = _navigatorKey.currentContext;
     if (context != null) {
@@ -425,7 +442,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             .warmUp(AppModeService().currentMode.value, context)
             // Slow or offline: give up and let the selector show its
             // placeholder rather than holding the splash indefinitely.
-            .timeout(const Duration(seconds: 4));
+            // The picture fades in over it when it comes.
+            .timeout(_selectorWarmLimit);
       } catch (_) {}
     }
     if (mounted) setState(() => _selectorWarm = true);

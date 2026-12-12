@@ -91,6 +91,8 @@ class _PlayerGestureOverlayState extends State<PlayerGestureOverlay>
   bool _isDragging = false;
   bool _isBottomEdgeSwipe = false;
   static const double _dragThreshold = 18.0;
+  // The strip at the left and right edges where a swipe starts nothing.
+  static const double _sideEdge = 16.0;
 
   late final AnimationController _fadeController;
   Timer? _fadeTimer;
@@ -215,12 +217,16 @@ class _PlayerGestureOverlayState extends State<PlayerGestureOverlay>
         return;
       }
 
-      // Ignore other edge swipes (50px on all sides) so the user can pull system UI
-      // or trigger native back gestures without accidentally triggering volume/brightness.
+      // Ignore swipes from the very edges so the user can pull system UI
+      // (top) or use the phone's own gestures without accidentally
+      // triggering volume/brightness. Narrow at the sides: the black bars
+      // beside a film on a phone held sideways are swiped too (owner, 12
+      // Dec 2026: 50 there left half of each bar dead), and the phone's
+      // back gesture, being sideways, is ignored below anyway.
       if (event.localPosition.dy < 50 ||
           event.localPosition.dy > screenSize.height - 50 ||
-          event.localPosition.dx < 50 ||
-          event.localPosition.dx > screenSize.width - 50) {
+          event.localPosition.dx < _sideEdge ||
+          event.localPosition.dx > screenSize.width - _sideEdge) {
         _pointerStart = null;
         _isDragging = false;
         return;

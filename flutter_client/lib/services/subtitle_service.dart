@@ -1,7 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:path_provider/path_provider.dart';
+
+import 'subtitle_test.dart';
 
 class SubtitleTrackData {
   final String id;
@@ -119,9 +123,10 @@ class SubtitleService {
       if (response.statusCode == 200 && response.data != null) {
         final subtitlesJson = response.data['subtitles'] as List?;
         if (subtitlesJson != null) {
-          return subtitlesJson
+          final found = subtitlesJson
               .map((s) => SubtitleTrackData.fromJson(s as Map<String, dynamic>))
               .toList();
+          return SubtitleTest.bad ? await _misTimed(found) : found;
         }
       }
       return [];
@@ -129,6 +134,41 @@ class SubtitleService {
       print('SubtitleService Error: $e');
       return [];
     }
+  }
+
+  /// [SubtitleTest.bad]: every English copy downloaded now, moved by its
+  /// own amount and kept on the device, the file shown and listened to in
+  /// its place; none counts as made for the file.
+  Future<List<SubtitleTrackData>> _misTimed(
+      List<SubtitleTrackData> found) async {
+    final temp = await getTemporaryDirectory();
+    return Future.wait([
+      for (final s in found)
+        () async {
+          if (s.lang != 'eng' && s.lang != 'en') return s;
+          if (!s.url.startsWith('http')) return s;
+          try {
+            final r = await _dio.get<String>(s.url,
+                options: Options(responseType: ResponseType.plain));
+            final shift = SubtitleTest.shiftFor(s.id);
+            final file = File('${temp.path}${Platform.pathSeparator}'
+                'popcorn_test_${s.id}.srt');
+            await file.writeAsString(SubtitleTest.moved(r.data ?? '', shift));
+            print('[test] subtitle ${s.id} moved ${shift.toStringAsFixed(2)} s');
+            return SubtitleTrackData(
+              id: s.id,
+              url: file.path,
+              lang: s.lang,
+              label: s.label,
+              releaseName: s.releaseName,
+              releaseGroup: s.releaseGroup,
+            );
+          } catch (e) {
+            print('[test] subtitle ${s.id} not moved: $e');
+            return s;
+          }
+        }(),
+    ]);
   }
 
   /// The video at [streamUrl]'s fingerprint, as OpenSubtitles knows files

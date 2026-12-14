@@ -2076,7 +2076,7 @@ extension _PlayerSubtitles on _PlayerScreenState {
   Future<void> _rememberSeriesTiming(
       SubtitleTrackData s, ({double delay, double speed}) timing) async {
     final key = _seriesTimingKey(s);
-    if (key == null) return;
+    if (key == null || SubtitleTest.bad) return;
     (_seriesTimings ??= {})[key] = timing;
     final prefs = await SharedPreferences.getInstance();
     Map<String, dynamic> stored;
@@ -2115,7 +2115,8 @@ extension _PlayerSubtitles on _PlayerScreenState {
     final evidence = SubtitleTimingEvidence(
         minApart: broadcast ? _PlayerScreenState._broadcastApart : 0);
     final key = broadcast ? null : _seriesTimingKey(c);
-    final known = key == null ? null : _seriesTimings?[key];
+    final known =
+        key == null || SubtitleTest.bad ? null : _seriesTimings?[key];
     if (known != null) {
       evidence.seed(known.delay, known.speed);
       print('[sync] ${c.id}: starting from the earlier episode\'s timing '
@@ -2360,6 +2361,10 @@ extension _PlayerSubtitles on _PlayerScreenState {
     if (track.translatedFrom != null) return _englishFor(track.translatedFrom!);
     final cached = _subtitleTexts[track.url];
     if (cached != null) return cached;
+    // A copy kept on the device (SubtitleTest).
+    if (!track.url.startsWith('http')) {
+      return _subtitleTexts[track.url] = await File(track.url).readAsString();
+    }
     final response = await _PlayerScreenState._subtitleDio.get<String>(
       track.url,
       options: Options(responseType: ResponseType.plain),
@@ -2418,7 +2423,8 @@ extension _PlayerSubtitles on _PlayerScreenState {
     ];
     // Made for a copy like it: two that agree. (Not for one made for this
     // release, as in time as they are.)
-    final alike = SubtitleService.sourceOf(video) == null ||
+    final alike = SubtitleTest.bad ||
+            SubtitleService.sourceOf(video) == null ||
             SubtitleService.likeness(track, video) >= 4
         ? <SubtitleTrackData>[]
         : ([
@@ -2629,13 +2635,44 @@ extension _PlayerSubtitles on _PlayerScreenState {
   /// SubtitleSync.findAll, off the screen's thread: a few hundred
   /// milliseconds' sums on a phone for the sound, a fraction of a second
   /// for each copy. (Static: nothing of the screen goes with it.)
+  ///
+  /// On trial (SpeechDetector.on): the sound measured by the speech
+  /// detector instead, today's measure's answers and the cost of each
+  /// logged beside it.
   static Future<List<SubtitleSyncResult?>> _findTimingsInBackground(
     Int16List pcm,
     double start,
     List<List<SubtitleCue>> cueSets,
-  ) =>
-      Isolate.run(() =>
+  ) async {
+    if (!SpeechDetector.on) {
+      return Isolate.run(() =>
           SubtitleSync.findAll(pcm, windowStart: start, cueSets: cueSets));
+    }
+    final heard = await SpeechDetector.listen(pcm);
+    final today = await Isolate.run(() {
+      final took = Stopwatch()..start();
+      SubtitleSync.speechScores(pcm);
+      final measureMs = took.elapsedMilliseconds;
+      return (
+        results:
+            SubtitleSync.findAll(pcm, windowStart: start, cueSets: cueSets),
+        measureMs: measureMs,
+      );
+    });
+    if (heard == null) return today.results;
+    final speech = heard.speech;
+    final detected = await Isolate.run(() => SubtitleSync.findAll(pcm,
+        windowStart: start, cueSets: cueSets, speech: speech));
+    final seconds = pcm.length / SubtitleSync.sampleRate;
+    print('[speech] ${seconds.round()} s heard from ${start.round()} s: '
+        'detector ${heard.cpuMs} ms of one core (${heard.wallMs} ms), '
+        "today's measure ${today.measureMs} ms");
+    for (var i = 0; i < cueSets.length; i++) {
+      print('[speech] copy ${i + 1}: detector ${detected[i]}; '
+          'today ${today.results[i]}');
+    }
+    return detected;
+  }
 
   /// Sinhala made from English: the English's lines at the very same
   /// times, so the English's timing, once known (by listening, or kept from

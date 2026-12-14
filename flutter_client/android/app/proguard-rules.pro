@@ -23,3 +23,7 @@
 -keepattributes *Annotation*
 -dontwarn okio.**
 -dontwarn okhttp3.**
+
+# ONNX Runtime (the speech detector on trial): its Java API is called from
+# its native library by name.
+-keep class ai.onnxruntime.** { *; }

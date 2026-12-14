@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'subtitle_test.dart';
 import 'sync/sync_ledger.dart';
 
 /// A subtitle's timing on one copy of a video: mpv's sub-delay (seconds)
@@ -163,6 +164,8 @@ class SubtitleTimingStore {
 
   /// [timingOf], without waiting: once [init] has finished.
   SubtitleTiming? kept(String key) {
+    // (A test of badly timed copies: nothing known — see SubtitleTest.)
+    if (SubtitleTest.bad) return null;
     final entry = _timings[keyOf(key)];
     if (entry == null) return null;
     return (
@@ -180,6 +183,8 @@ class SubtitleTimingStore {
   /// slices ([timing] is then the one older app versions use).
   Future<void> remember(String key, SubtitleTiming timing,
       {List<SubtitlePiece>? pieces}) async {
+    // (A test of badly timed copies: nothing kept or synced.)
+    if (SubtitleTest.bad) return;
     await init();
     final k = keyOf(key);
     final have = _timings[k];

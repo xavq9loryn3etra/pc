@@ -103,4 +103,7 @@ dependencies {
     // FileProvider, for handing a downloaded update to Android's installer
     // (UpdateFileProvider).
     implementation("androidx.core:core:1.13.1")
+    // The speech detector on trial (SpeechDetector): Microsoft's ONNX
+    // Runtime, to run Silero VAD (src/main/assets/silero_vad.onnx).
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
 }

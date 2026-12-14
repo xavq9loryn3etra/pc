@@ -48,6 +48,8 @@ class MainActivity : FlutterActivity() {
         // Where the phone actually is, for the streaming-service catalogue
         // (see TMDBService._countryCandidates): the language setting's
         // country is often just "US" for English. No permission needed.
+        // The speech detector on trial (see SpeechDetector).
+        SpeechDetector.register(this, flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "popcorn/device")
             .setMethodCallHandler { call, result ->
                 if (call.method == "networkCountry") {

@@ -186,13 +186,21 @@ abstract final class SubtitleSync {
   /// [find] for several subtitle files at once against the same sound —
   /// every copy in a language, tested against one listen: the sound is
   /// measured once, and each copy then takes a fraction of a second.
+  ///
+  /// With [speech] (a speech detector's chance of talking, every 10 ms of
+  /// [pcm]: SpeechDetector), the sound is measured by that instead of
+  /// [speechScores].
   static List<SubtitleSyncResult?> findAll(
     Int16List pcm, {
     required double windowStart,
     required List<List<SubtitleCue>> cueSets,
     double maxDelay = 60,
+    Float32List? speech,
   }) {
-    final scores = speechScores(pcm);
+    Float64List measure(int from, int to) => speech == null
+        ? speechScores(pcm.sublist(from, to))
+        : detectedScores(speech, from ~/ _frameSamples, to ~/ _frameSamples);
+    final scores = measure(0, pcm.length);
     final half = pcm.length ~/ 2 ~/ _frameSamples * _frameSamples;
     final longEnough = pcm.length >= minSure.inMilliseconds * sampleRate ~/ 1000;
     // Each half on its own (for "sure"), measured only when needed.
@@ -211,11 +219,11 @@ abstract final class SubtitleSync {
               r.margin >= 0.05 &&
               r.speed == whole.speed &&
               (r.delay - whole.delay).abs() <= 0.3;
-          firstScores ??= speechScores(pcm.sublist(0, half));
+          firstScores ??= measure(0, half);
           final first = align(firstScores!,
               windowStart: windowStart, cues: cues, maxDelay: maxDelay);
           if (agrees(first)) return whole._withSure(true);
-          secondScores ??= speechScores(pcm.sublist(half));
+          secondScores ??= measure(half, pcm.length);
           final second = align(secondScores!,
               windowStart: windowStart + half / sampleRate,
               cues: cues,
@@ -397,6 +405,21 @@ abstract final class SubtitleSync {
     }
     _standardize(scores, clip: 3);
     return scores;
+  }
+
+  /// [speechScores] from a speech detector's chance of talking ([speech],
+  /// every 10 ms), frames [from] to [to]: scaled to a mean of 0 and a
+  /// spread of 1. (Tried on the PC, 14 Dec 2026: four films and an episode,
+  /// subtitles moved, sped up and cut on purpose: right as often, in
+  /// fewer listens, and never confirmed for the wrong film.)
+  static Float64List detectedScores(Float32List speech, int from, int to) {
+    final end = math.min(to, speech.length);
+    final v = Float64List(math.max(0, end - from));
+    for (var i = 0; i < v.length; i++) {
+      v[i] = speech[from + i];
+    }
+    _standardize(v);
+    return v;
   }
 
   /// Scales [v] to a mean of 0 and a spread of 1, cut off at ±[clip].

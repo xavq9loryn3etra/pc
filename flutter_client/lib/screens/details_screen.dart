@@ -328,19 +328,31 @@ class _DetailsScreenState extends State<DetailsScreen> {
     _loadDetails();
   }
 
-  // Whether this page has finished sliding in (see SkeletonDetails).
+  // Whether the skeleton shimmers (see SkeletonDetails): only once the page
+  // has slid in and is still waiting on its details or pictures.
   bool _slidIn = false;
   bool _watchingSlide = false;
+  // The page's details and pictures are in, so it's built as soon as the
+  // slide ends: the skeleton stays still meanwhile (see _loadDetails).
+  bool _pageReady = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_watchingSlide) return;
     _watchingSlide = true;
-    _slideInDone().then((_) {
-      if (mounted) setState(() => _slidIn = true);
+    // Not at once: a page only a moment late (a series' episodes, say)
+    // would shimmer for a few frames and stop, a flicker of its own.
+    _slideInDone()
+        .then((_) => Future.delayed(_shimmerDelay))
+        .then((_) {
+      if (mounted && !_pageReady) setState(() => _slidIn = true);
     });
   }
+
+  // How long the still skeleton waits, once the page has slid in, before it
+  // starts shimmering.
+  static const _shimmerDelay = Duration(milliseconds: 300);
 
   void _onFlagsChanged() {
     if (mounted) setState(() {});
@@ -764,6 +776,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
     }
 
     if (!mounted) return;
+    _pageReady = true;
     // Not while the page is still sliding in: the page's first build, its
     // header image and the skeleton's removal all landed on the
     // transition's frames (details are usually cached, so they're ready at once), and
@@ -771,8 +784,16 @@ class _DetailsScreenState extends State<DetailsScreen> {
     await _slideInDone();
     if (!mounted) return;
     // Build the page under the skeleton, give it a few frames to settle,
-    // then take the skeleton off it (see _revealOverSkeleton).
-    setState(() => _loading = false);
+    // then take the skeleton off it (see _revealOverSkeleton). The skeleton
+    // holds still meanwhile: building and first drawing the whole page
+    // takes 50–60 ms on a Galaxy S10 (~95 ms for the first page after
+    // launch), and while the shimmer moved, those skipped frames showed as
+    // a jerk just as the slide ended. On a still screen they can't be seen.
+    setState(() {
+      _loading = false;
+      _slidIn = false;
+    });
+    await WidgetsBinding.instance.endOfFrame;
     await Future.delayed(const Duration(milliseconds: 120));
     if (mounted) setState(() => _skeletonDone = true);
   }

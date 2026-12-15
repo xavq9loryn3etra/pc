@@ -104,6 +104,8 @@ dependencies {
     // (UpdateFileProvider).
     implementation("androidx.core:core:1.13.1")
     // The speech detector on trial (SpeechDetector): Microsoft's ONNX
-    // Runtime, to run Silero VAD (src/main/assets/silero_vad.onnx).
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+    // Runtime 1.32.0, trimmed to what Silero VAD uses (built by
+    // .github/workflows/onnxruntime-trimmed.yml; 4.4 MB for arm64 instead
+    // of the full package's 36 MB), running src/main/assets/silero_vad.ort.
+    implementation(files("libs/onnxruntime-android-trimmed-safe.aar"))
 }

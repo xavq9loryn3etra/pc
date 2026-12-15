@@ -18,7 +18,8 @@ import java.util.concurrent.Executors
 
 /**
  * The speech detector on trial (lib/services/speech_detector.dart): Silero
- * VAD (MIT licence, assets/silero_vad.onnx) run by ONNX Runtime on one
+ * VAD (MIT licence, assets/silero_vad.ort: ONNX Runtime's own format,
+ * which its trimmed build reads) run by ONNX Runtime on one
  * core, on a thread of its own. Given 16 kHz mono 16-bit sound, it answers
  * how likely someone is talking in each 512 samples (32 ms), and what that
  * took: the thread's processor time and the time it took.
@@ -33,6 +34,7 @@ object SpeechDetector {
 
     fun register(context: Context, engine: FlutterEngine) {
         val app = context.applicationContext
+        selfTest(app)
         MethodChannel(engine.dartExecutor.binaryMessenger, "popcorn/speech")
             .setMethodCallHandler { call, result ->
                 if (call.method != "probabilities") {
@@ -55,10 +57,35 @@ object SpeechDetector {
             }
     }
 
+    /**
+     * Trial check that a runtime gives the same answers as another: if
+     * vad_test.pcm (16 kHz mono 16-bit) is in the app's files folder
+     * (adb push to /sdcard/Android/data/<package>/files/), its speech
+     * probabilities go to vad_test.out, one a line, to compare.
+     */
+    private fun selfTest(context: Context) {
+        val dir = context.getExternalFilesDir(null) ?: return
+        val pcm = java.io.File(dir, "vad_test.pcm")
+        if (!pcm.exists()) return
+        worker.execute {
+            val out = java.io.File(dir, "vad_test.out")
+            try {
+                @Suppress("UNCHECKED_CAST")
+                val r = run(context, pcm.readBytes())
+                val p = r["probabilities"] as FloatArray
+                out.writeText(p.joinToString("\n") + "\n")
+                android.util.Log.i("SpeechDetector",
+                    "self-test: ${p.size} chunks, ${r["cpuMs"]} ms")
+            } catch (e: Throwable) {
+                out.writeText("error: $e\n")
+            }
+        }
+    }
+
     private fun sessionFor(context: Context): OrtSession {
         session?.let { return it }
         val e = OrtEnvironment.getEnvironment()
-        val model = context.assets.open("silero_vad.onnx").use { it.readBytes() }
+        val model = context.assets.open("silero_vad.ort").use { it.readBytes() }
         val options = OrtSession.SessionOptions().apply {
             setIntraOpNumThreads(1)
             setInterOpNumThreads(1)

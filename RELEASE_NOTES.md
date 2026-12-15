@@ -13,10 +13,6 @@ will notice. Keep each line short and free of technical words.
 - A new **middle or first** number (4.5.x → 4.6.0) is a big update: everyone
   older sees the full-screen update when they open the app.
 
-## 4.10.2
-
-- Opening a movie or show is smoother: its page no longer jerks just as it finishes sliding in.
-
 ## 4.10.1
 
 - Subtitles now pick the copy made for the same kind of video you're watching, so episodes no longer end up a couple of seconds late partway through.

@@ -2076,7 +2076,7 @@ extension _PlayerSubtitles on _PlayerScreenState {
   Future<void> _rememberSeriesTiming(
       SubtitleTrackData s, ({double delay, double speed}) timing) async {
     final key = _seriesTimingKey(s);
-    if (key == null) return;
+    if (key == null || SubtitleTest.bad) return;
     (_seriesTimings ??= {})[key] = timing;
     final prefs = await SharedPreferences.getInstance();
     Map<String, dynamic> stored;
@@ -2115,7 +2115,8 @@ extension _PlayerSubtitles on _PlayerScreenState {
     final evidence = SubtitleTimingEvidence(
         minApart: broadcast ? _PlayerScreenState._broadcastApart : 0);
     final key = broadcast ? null : _seriesTimingKey(c);
-    final known = key == null ? null : _seriesTimings?[key];
+    final known =
+        key == null || SubtitleTest.bad ? null : _seriesTimings?[key];
     if (known != null) {
       evidence.seed(known.delay, known.speed);
       print('[sync] ${c.id}: starting from the earlier episode\'s timing '
@@ -2360,6 +2361,10 @@ extension _PlayerSubtitles on _PlayerScreenState {
     if (track.translatedFrom != null) return _englishFor(track.translatedFrom!);
     final cached = _subtitleTexts[track.url];
     if (cached != null) return cached;
+    // A copy kept on the device (SubtitleTest).
+    if (!track.url.startsWith('http')) {
+      return _subtitleTexts[track.url] = await File(track.url).readAsString();
+    }
     final response = await _PlayerScreenState._subtitleDio.get<String>(
       track.url,
       options: Options(responseType: ResponseType.plain),
@@ -2418,7 +2423,8 @@ extension _PlayerSubtitles on _PlayerScreenState {
     ];
     // Made for a copy like it: two that agree. (Not for one made for this
     // release, as in time as they are.)
-    final alike = SubtitleService.sourceOf(video) == null ||
+    final alike = SubtitleTest.bad ||
+            SubtitleService.sourceOf(video) == null ||
             SubtitleService.likeness(track, video) >= 4
         ? <SubtitleTrackData>[]
         : ([
@@ -2629,13 +2635,49 @@ extension _PlayerSubtitles on _PlayerScreenState {
   /// SubtitleSync.findAll, off the screen's thread: a few hundred
   /// milliseconds' sums on a phone for the sound, a fraction of a second
   /// for each copy. (Static: nothing of the screen goes with it.)
+  ///
+  /// The sound is measured by the speech detector (SpeechDetector) in the
+  /// same background isolate; where it won't load or run, by the loudness
+  /// of the voice's band as before, and the detector is left off for the
+  /// rest of the run.
   static Future<List<SubtitleSyncResult?>> _findTimingsInBackground(
     Int16List pcm,
     double start,
     List<List<SubtitleCue>> cueSets,
-  ) =>
-      Isolate.run(() =>
-          SubtitleSync.findAll(pcm, windowStart: start, cueSets: cueSets));
+  ) async {
+    final model = SpeechDetector.usable ? await SpeechDetector.model() : null;
+    final library = SpeechDetector.library;
+    final found = await Isolate.run(() {
+      Float32List? speech;
+      String? failed;
+      var took = 0;
+      if (model != null) {
+        final clock = Stopwatch()..start();
+        try {
+          speech = SpeechDetector.every10ms(
+              SpeechDetector.chances(model, library, pcm),
+              pcm.length ~/ (SubtitleSync.sampleRate ~/ 100));
+        } catch (e) {
+          failed = '$e';
+        }
+        took = clock.elapsedMilliseconds;
+      }
+      return (
+        results: SubtitleSync.findAll(pcm,
+            windowStart: start, cueSets: cueSets, speech: speech),
+        detected: speech != null,
+        failed: failed,
+        took: took,
+      );
+    });
+    if (found.failed != null) SpeechDetector.failed(found.failed!);
+    if (found.detected) {
+      print('[speech] ${(pcm.length / SubtitleSync.sampleRate).round()} s '
+          'from ${start.round()} s measured by the detector in '
+          '${found.took} ms');
+    }
+    return found.results;
+  }
 
   /// Sinhala made from English: the English's lines at the very same
   /// times, so the English's timing, once known (by listening, or kept from

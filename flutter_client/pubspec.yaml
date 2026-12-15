@@ -118,6 +118,7 @@ flutter:
     - assets/welcome/anime/
     - assets/welcome/music/
     - assets/welcome/books/
+    - assets/speech/
     - assets/fonts/Yellowtail-LICENSE.txt
     - assets/fonts/NotoSansSinhala-OFL.txt
     # The app font (Outfit, through google_fonts) — bundled so every device

@@ -2647,6 +2647,9 @@ extension _PlayerSubtitles on _PlayerScreenState {
   ) async {
     final model = SpeechDetector.usable ? await SpeechDetector.model() : null;
     final library = SpeechDetector.library;
+    // TVs and slow phones: the detector rests as long as it works, as the
+    // listening player does, so the video keeps its processor.
+    final gentle = TvDevice.isTv || VisualEffectsService().isSlowDevice;
     final found = await Isolate.run(() {
       Float32List? speech;
       String? failed;
@@ -2655,7 +2658,7 @@ extension _PlayerSubtitles on _PlayerScreenState {
         final clock = Stopwatch()..start();
         try {
           speech = SpeechDetector.every10ms(
-              SpeechDetector.chances(model, library, pcm),
+              SpeechDetector.chances(model, library, pcm, gentle: gentle),
               pcm.length ~/ (SubtitleSync.sampleRate ~/ 100));
         } catch (e) {
           failed = '$e';
@@ -2674,7 +2677,7 @@ extension _PlayerSubtitles on _PlayerScreenState {
     if (found.detected) {
       print('[speech] ${(pcm.length / SubtitleSync.sampleRate).round()} s '
           'from ${start.round()} s measured by the detector in '
-          '${found.took} ms');
+          '${found.took} ms${gentle ? ' (gently)' : ''}');
     }
     return found.results;
   }

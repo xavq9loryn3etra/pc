@@ -78,12 +78,18 @@ abstract final class SpeechDetector {
   /// as SubtitleSync.decodeSound gives it), by the model ([model]'s bytes)
   /// through the runtime at [library]. Runs on the isolate that calls it,
   /// which should be a background one: about a second of one core for two
-  /// minutes of sound on a Galaxy S10. Throws [SpeechDetectorError] when
-  /// the runtime won't load or run.
-  static Float32List chances(Uint8List model, String library, Int16List pcm) {
+  /// minutes of sound on a Galaxy S10. [gentle] (TVs, slow phones, as the
+  /// listening player): it rests as long as it worked after every few
+  /// seconds of sound, so the video being watched keeps the processor it
+  /// needs. Throws [SpeechDetectorError] when the runtime won't load or run.
+  static Float32List chances(Uint8List model, String library, Int16List pcm,
+      {bool gentle = false}) {
     final ort = _Ort.open(library);
-    return ort.run(model, pcm);
+    return ort.run(model, pcm, gentle: gentle);
   }
+
+  /// [chances]' chunks between rests when gentle: about 3 s of sound.
+  static const int _gentleBatch = 100;
 
   /// The detector's answers ([chances], one per [chunk]) spread over
   /// [frames] steps of 10 ms, each from the answers either side of it.
@@ -235,7 +241,7 @@ class _Ort {
     _fn<_ReleaseN>(place).asFunction<_ReleaseD>()(p);
   }
 
-  Float32List run(Uint8List model, Int16List pcm) {
+  Float32List run(Uint8List model, Int16List pcm, {bool gentle = false}) {
     final createEnv = _fn<_CreateEnvN>(_createEnv).asFunction<_CreateEnvD>();
     final createOptions =
         _fn<_OutN>(_createSessionOptions).asFunction<_OutN>();
@@ -311,7 +317,12 @@ class _Ort {
       final samples = input.asTypedList(context + chunk);
       final states = state.asTypedList(stateSize);
       final result = arena<Pointer<Void>>();
+      final batch = Stopwatch()..start();
       for (var i = 0; i < n; i++) {
+        if (gentle && i > 0 && i % SpeechDetector._gentleBatch == 0) {
+          sleep(batch.elapsed);
+          batch.reset();
+        }
         // The last samples of the chunk before, then this chunk.
         samples.setRange(0, context, samples, chunk);
         for (var k = 0; k < chunk; k++) {

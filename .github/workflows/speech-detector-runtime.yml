@@ -1,0 +1,113 @@
+# Builds ONNX Runtime with only what the speech detector uses, for Android,
+# Windows and iPhone/iPad (see native/speech-detector/README.md). Runs when
+# a file there changes; the results are artifacts, copied into the app by
+# hand.
+name: Speech detector runtime
+
+on:
+  push:
+    paths:
+      - native/speech-detector/**
+      - .github/workflows/speech-detector-runtime.yml
+  workflow_dispatch:
+
+env:
+  ORT_VERSION: v1.32.0
+  COMMON: >-
+    --config MinSizeRel --build_shared_lib --minimal_build
+    --disable_ml_ops --disable_rtti --enable_reduced_operator_type_support
+    --skip_tests --parallel
+    --cmake_extra_defines onnxruntime_BUILD_UNIT_TESTS=OFF
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, armeabi-v7a]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Get ONNX Runtime
+        run: |
+          git clone --depth 1 --branch "$ORT_VERSION" --recurse-submodules --shallow-submodules \
+            https://github.com/microsoft/onnxruntime.git "$RUNNER_TEMP/ort"
+          pip install ninja numpy packaging flatbuffers
+      - name: Build
+        run: |
+          python "$RUNNER_TEMP/ort/tools/ci_build/build.py" $COMMON \
+            --build_dir "$RUNNER_TEMP/build" --enable_lto \
+            --android --android_abi ${{ matrix.abi }} --android_api 24 \
+            --android_sdk_path "$ANDROID_HOME" --android_ndk_path "$ANDROID_NDK_LATEST_HOME" \
+            --cmake_generator Ninja \
+            --include_ops_by_config "$GITHUB_WORKSPACE/native/speech-detector/required_operators_and_types.config"
+          mkdir -p "$RUNNER_TEMP/out/${{ matrix.abi }}"
+          "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded \
+            -o "$RUNNER_TEMP/out/${{ matrix.abi }}/libonnxruntime.so" "$RUNNER_TEMP/build/MinSizeRel/libonnxruntime.so"
+          ls -l "$RUNNER_TEMP/out/${{ matrix.abi }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-${{ matrix.abi }}
+          path: ${{ runner.temp }}/out/${{ matrix.abi }}
+
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Get ONNX Runtime
+        shell: bash
+        run: |
+          git clone --depth 1 --branch "$ORT_VERSION" --recurse-submodules --shallow-submodules \
+            https://github.com/microsoft/onnxruntime.git "$RUNNER_TEMP/ort"
+          pip install numpy packaging flatbuffers
+      - name: Build
+        shell: bash
+        run: |
+          python "$RUNNER_TEMP/ort/tools/ci_build/build.py" $COMMON \
+            --build_dir "$RUNNER_TEMP/build" \
+            --cmake_generator "Visual Studio 17 2022" \
+            --include_ops_by_config "$GITHUB_WORKSPACE/native/speech-detector/required_operators_and_types.config"
+          mkdir -p "$RUNNER_TEMP/out"
+          cp "$RUNNER_TEMP/build/MinSizeRel/MinSizeRel/onnxruntime.dll" "$RUNNER_TEMP/out/"
+          cp "$RUNNER_TEMP/build/MinSizeRel/MinSizeRel/onnxruntime.pdb" "$RUNNER_TEMP/out/" || true
+          ls -l "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: ${{ runner.temp }}/out
+
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Get ONNX Runtime
+        run: |
+          git clone --depth 1 --branch "$ORT_VERSION" --recurse-submodules --shallow-submodules \
+            https://github.com/microsoft/onnxruntime.git "$RUNNER_TEMP/ort"
+          pip install numpy packaging flatbuffers
+      - name: Build
+        run: |
+          python "$RUNNER_TEMP/ort/tools/ci_build/github/apple/build_apple_framework.py" \
+            --build_dir "$RUNNER_TEMP/build" --config MinSizeRel --build_dynamic_framework \
+            --include_ops_by_config "$GITHUB_WORKSPACE/native/speech-detector/required_operators_and_types.config" \
+            "$GITHUB_WORKSPACE/native/speech-detector/apple_settings.json"
+          cd "$RUNNER_TEMP/build/framework_out"
+          ls -la onnxruntime.xcframework/*
+          ditto -c -k --keepParent onnxruntime.xcframework "$RUNNER_TEMP/onnxruntime.xcframework.zip"
+          ls -l "$RUNNER_TEMP/onnxruntime.xcframework.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios
+          path: ${{ runner.temp }}/onnxruntime.xcframework.zip

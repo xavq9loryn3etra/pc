@@ -1,0 +1,58 @@
+# Trial only (speech-detector-trial branch, never main): builds Microsoft's
+# ONNX Runtime for Android with only what the Silero speech detector uses
+# (speech-detector/required_operators_and_types.config, made by
+# onnxruntime.tools.convert_onnx_models_to_ort --enable_type_reduction), to
+# see how small it gets. The full runtime adds 36 MB to the phone APK.
+name: Trimmed ONNX Runtime (speech detector trial)
+
+on:
+  push:
+    branches: [speech-detector-trial]
+    paths:
+      - speech-detector/**
+      - .github/workflows/onnxruntime-trimmed.yml
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [safe, smallest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Get ONNX Runtime 1.32.0
+        run: |
+          git clone --depth 1 --branch v1.32.0 --recurse-submodules --shallow-submodules \
+            https://github.com/microsoft/onnxruntime.git "$RUNNER_TEMP/ort"
+          pip install ninja numpy packaging flatbuffers
+      - name: Build the trimmed Android package
+        run: |
+          echo "NDK: $ANDROID_NDK_LATEST_HOME"
+          python "$RUNNER_TEMP/ort/tools/ci_build/github/android/build_aar_package.py" \
+            --config MinSizeRel \
+            --android_sdk_path "$ANDROID_HOME" \
+            --android_ndk_path "$ANDROID_NDK_LATEST_HOME" \
+            --build_dir "$RUNNER_TEMP/build" \
+            --include_ops_by_config "$GITHUB_WORKSPACE/speech-detector/required_operators_and_types.config" \
+            "$GITHUB_WORKSPACE/speech-detector/aar_settings_${{ matrix.variant }}.json"
+      - name: Sizes
+        run: |
+          find "$RUNNER_TEMP/build/aar_out" -name '*.aar' -exec ls -l {} \;
+          aar=$(find "$RUNNER_TEMP/build/aar_out" -name '*.aar' | head -1)
+          mkdir -p "$RUNNER_TEMP/x" && unzip -o -q "$aar" -d "$RUNNER_TEMP/x"
+          find "$RUNNER_TEMP/x/jni" -name '*.so' -exec ls -l {} \;
+          cp "$aar" "$RUNNER_TEMP/onnxruntime-android-trimmed-${{ matrix.variant }}.aar"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: onnxruntime-android-trimmed-${{ matrix.variant }}
+          path: ${{ runner.temp }}/onnxruntime-android-trimmed-${{ matrix.variant }}.aar

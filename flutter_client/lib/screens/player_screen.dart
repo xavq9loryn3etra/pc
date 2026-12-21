@@ -345,6 +345,15 @@ class _PlayerScreenState extends State<PlayerScreen>
   // Subtitles whose timing listening confirmed (or kept from an earlier
   // visit): shown, and checked again now and then (see _autoSyncRecheck).
   final Set<String> _autoSynced = {};
+  // Of those timed by listening: the stretches where each was heard to
+  // fit; those whose timing has held at places ten minutes apart (or kept
+  // so); those ruled out where another copy fitted, confirmed again only
+  // by stretches ten minutes apart; and the answers of the latest listens
+  // ("id@start"), not worked out twice. See TimingRivals.
+  final Map<String, List<({double start, double end})>> _agreedAt = {};
+  final Set<String> _held = {};
+  final Set<String> _unsteady = {};
+  final Map<String, SubtitleSyncResult?> _answers = {};
   // The video's own subtitle track followed quietly to time the downloaded
   // copies by their lines (see _followBuiltInLines); each copy's matcher
   // (null while it's read); the last line it showed; its lines' stream.

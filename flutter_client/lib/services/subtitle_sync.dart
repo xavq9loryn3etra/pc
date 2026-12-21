@@ -97,6 +97,11 @@ class SubtitleTimingEvidence {
   /// How many stretches have given an answer that counts.
   int get heard => _samples.length;
 
+  /// The stretches that agreed at the latest confirmation (see
+  /// [confirms]): where the timing is known to hold (see TimingRivals).
+  List<({double start, double end})> get agreed => _agreed;
+  List<({double start, double end})> _agreed = const [];
+
   /// A timing known from elsewhere — the series' previous episode, with
   /// the same video and subtitle releases (Attack on Titan S2E5 and E6:
   /// both +50 s): it counts as one stretch, so one listen agreeing confirms
@@ -119,11 +124,19 @@ class SubtitleTimingEvidence {
       speed: result.speed,
     ));
     if (_history.length > _historyKept) _history.removeAt(0);
-    final agreed = _samples.any((sample) =>
-        (start - sample.end >= minApart || sample.start - end >= minApart) &&
-        (sample.result.delay - result.delay).abs() <= 0.4 &&
-        (sample.result.speed - result.speed).abs() < 0.001);
+    final match = _samples
+        .where((sample) =>
+            (start - sample.end >= minApart || sample.start - end >= minApart) &&
+            (sample.result.delay - result.delay).abs() <= 0.4 &&
+            (sample.result.speed - result.speed).abs() < 0.001)
+        .firstOrNull;
+    final agreed = match != null;
     if (agreed) {
+      _agreed = [
+        (start: start, end: end),
+        // (Not a seed: no stretch of this video.)
+        if (match.start > -1e8) (start: match.start, end: match.end),
+      ];
       _samples.clear();
     } else {
       _samples.add((start: start, end: end, result: result));
@@ -142,6 +155,80 @@ class SubtitleTimingEvidence {
   /// Where to listen next to settle a disagreement (see
   /// SubtitleSlicing.listenNear), or null.
   double? get listenNear => SubtitleSlicing.listenNear(_history);
+}
+
+/// Several copies of a language timed by listening: which to believe.
+/// Two stretches close together can agree on a timing that's right only
+/// there. The Mentalist S3E18 on the owner's laptop (21 Dec 2026): its
+/// video (named a web copy) had the DVD's cut; the DVD subtitles fitted to
+/// within 0.9 s all through, the web ones were +1 s at the start, +5 s
+/// in the middle and +8 s near the end (other pauses at the ad breaks).
+/// Two stretches 16–24 minutes in timed them all at once, and a web copy
+/// was shown (named like the video, it came first): seconds out for most
+/// of the episode. At any one stretch both fitted equally well; what told
+/// them apart was a timing that holds at places far apart.
+abstract final class TimingRivals {
+  /// An answer within this of a copy's timing agrees with it (as two
+  /// stretches agree: SubtitleTimingEvidence).
+  static const double agreeWithin = 0.4;
+
+  /// An answer this far or more from a copy's timing, where another
+  /// copy's fits, rules that copy's timing out. (The DVD copy above moved
+  /// within 0.9 s at the ad breaks but never this far from where another
+  /// fitted; the web ones were 1.6–3.8 s out there.)
+  static const double outBy = 0.75;
+
+  /// How far apart (seconds of the video) two agreeing stretches must be
+  /// for a timing to hold across the video: ten minutes.
+  static const double heldApart = 600;
+
+  /// Clear enough to count at all (as for confirming).
+  static bool clear(SubtitleSyncResult r) =>
+      r.score >= SubtitleTimingEvidence.minScore &&
+      r.margin >= SubtitleTimingEvidence.minMargin;
+
+  /// Whether [r] (one stretch's answer) agrees with the timing [t].
+  static bool agrees(SubtitleSyncResult r, ({double delay, double speed}) t) =>
+      clear(r) &&
+      (r.speed - t.speed).abs() < 0.001 &&
+      (r.delay - t.delay).abs() <= agreeWithin;
+
+  /// Of the copies timed by listening, answered on one stretch ([answers]:
+  /// id → its answer and its timing there), those whose timing that
+  /// stretch rules out: a strong answer [outBy] or more from it while
+  /// another copy's answer fits its own. Never one in [held].
+  static Set<String> outOfTime(
+    Map<String, ({SubtitleSyncResult answer, ({double delay, double speed}) timing})>
+        answers,
+    Set<String> held,
+  ) {
+    final fitting = {
+      for (final e in answers.entries)
+        if (agrees(e.value.answer, e.value.timing)) e.key,
+    };
+    return {
+      for (final e in answers.entries)
+        if (!held.contains(e.key) &&
+            !fitting.contains(e.key) &&
+            fitting.any((f) => f != e.key) &&
+            e.value.answer.score >= 0.15 &&
+            e.value.answer.margin >= 0.05 &&
+            ((e.value.answer.speed - e.value.timing.speed).abs() >= 0.001 ||
+                (e.value.answer.delay - e.value.timing.delay).abs() >= outBy))
+          e.key,
+    };
+  }
+
+  /// Whether stretches that agreed with a timing ([agreed]) show it holds
+  /// across the video: two of them [heldApart] or more apart.
+  static bool heldAcross(List<({double start, double end})> agreed) {
+    for (final a in agreed) {
+      for (final b in agreed) {
+        if (a.start - b.end >= heldApart) return true;
+      }
+    }
+    return false;
+  }
 }
 
 /// Lines subtitles up with a video's sound, in any language: not by what's

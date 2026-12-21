@@ -20,7 +20,10 @@ typedef SubtitlePiece = ({double at, double delay});
 /// go to the other devices too (SyncData's `subtitle_timings` section).
 ///
 /// Each is kept under `<infohash>_<subtitle id>` (the infohash in lower
-/// case) as `{d: delay, s: speed, t: when it last changed}`. The player
+/// case) as `{d: delay, s: speed, t: when it last changed}`, with `a: 1`
+/// once the timing has held at places ten minutes apart (see
+/// TimingRivals.heldAcross; older app versions don't write it, and a
+/// timing without it is checked again against the other copies). The player
 /// names them `subtitle_timing2_<infohash>_<subtitle id>`, as it did when
 /// each was a setting of its own; both names are understood.
 class SubtitleTimingStore {
@@ -130,6 +133,7 @@ class SubtitleTimingStore {
       's': s.toDouble(),
       't': t.toInt(),
       if (pieces != null) 'p': _piecesJson(pieces),
+      if (raw['a'] == 1) 'a': 1,
     };
   }
 
@@ -179,27 +183,33 @@ class SubtitleTimingStore {
   List<SubtitlePiece>? piecesOf(String key) =>
       _piecesFrom(_timings[keyOf(key)]?['p']);
 
+  /// Whether [key]'s timing has held across the video (see [remember]).
+  bool heldOf(String key) => _timings[keyOf(key)]?['a'] == 1;
+
   /// Keeps [timing] for [key] — with [pieces] when the subtitle is in
-  /// slices ([timing] is then the one older app versions use).
+  /// slices ([timing] is then the one older app versions use), and marked
+  /// [held] when it has held at places ten minutes apart (kept so while
+  /// the timing stays the same).
   Future<void> remember(String key, SubtitleTiming timing,
-      {List<SubtitlePiece>? pieces}) async {
+      {List<SubtitlePiece>? pieces, bool held = false}) async {
     // (A test of badly timed copies: nothing kept or synced.)
     if (SubtitleTest.bad) return;
     await init();
     final k = keyOf(key);
     final have = _timings[k];
     final piecesJson = pieces == null ? null : _piecesJson(pieces);
-    if (have != null &&
+    final same = have != null &&
         have['d'] == timing.delay &&
         have['s'] == timing.speed &&
-        jsonEncode(have['p']) == jsonEncode(piecesJson)) {
-      return;
-    }
+        jsonEncode(have['p']) == jsonEncode(piecesJson);
+    if (same && have['a'] == 1) held = true;
+    if (same && (have['a'] == 1) == held) return;
     _timings[k] = {
       'd': timing.delay,
       's': timing.speed,
       't': SyncLedger().now(),
       if (piecesJson != null) 'p': piecesJson,
+      if (held) 'a': 1,
     };
     SyncLedger().touch(section, k);
     _trim();
@@ -259,6 +269,7 @@ class SubtitleTimingStore {
             'd': e.value['d'],
             's': e.value['s'],
             if (e.value['p'] != null) 'p': e.value['p'],
+            if (e.value['a'] == 1) 'a': 1,
           },
         },
     };
@@ -272,7 +283,7 @@ class SubtitleTimingStore {
       final v = e.value['v'];
       final entry = v is Map
           ? _entryFrom(
-              {'d': v['d'], 's': v['s'], 'p': v['p'], 't': e.value['t']})
+              {'d': v['d'], 's': v['s'], 'p': v['p'], 'a': v['a'], 't': e.value['t']})
           : null;
       if (entry != null) next[e.key] = entry;
     }

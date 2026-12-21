@@ -161,6 +161,35 @@ void main() {
     expect(SyncLedger().generation, generation);
   });
 
+  test('a timing held across the video is kept so, and synced so', () async {
+    final store = SubtitleTimingStore();
+    await store.remember(playerKey('1'), (delay: 1.0, speed: 1.0));
+    expect(store.heldOf(playerKey('1')), isFalse);
+    // Found to hold: marked, as a change to sync.
+    final generation = SyncLedger().generation;
+    await store.remember(playerKey('1'), (delay: 1.0, speed: 1.0), held: true);
+    expect(store.heldOf(playerKey('1')), isTrue);
+    expect(SyncLedger().generation, isNot(generation));
+    // The same timing again (confirmed anew, close by): still held.
+    await store.remember(playerKey('1'), (delay: 1.0, speed: 1.0));
+    expect(store.heldOf(playerKey('1')), isTrue);
+    // Another timing: not held until it holds.
+    await store.remember(playerKey('1'), (delay: 2.0, speed: 1.0));
+    expect(store.heldOf(playerKey('1')), isFalse);
+    await store.remember(playerKey('1'), (delay: 2.0, speed: 1.0), held: true);
+
+    // To another device and back, and after a restart.
+    final exported = await store.exportForSync();
+    expect(exported[syncKey('1')]!['v'], {'d': 2.0, 's': 1.0, 'a': 1});
+    store.reset();
+    expect(store.heldOf(playerKey('1')), isFalse);
+    await store.replaceFromSync(exported);
+    expect(store.heldOf(playerKey('1')), isTrue);
+    store.reset();
+    await store.init();
+    expect(store.heldOf(playerKey('1')), isTrue);
+  });
+
   test('a page without the section (an older app) changes nothing', () async {
     final store = SubtitleTimingStore();
     await store.remember(playerKey('1'), (delay: 1.0, speed: 1.0));

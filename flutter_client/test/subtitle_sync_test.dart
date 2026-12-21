@@ -46,6 +46,7 @@ List<SubtitleCue> _talk(double until, {int seed = 7}) {
 }
 
 void main() {
+  timingRivalsTests();
   group('timing evidence', () {
     test('a shift requires two separate stretches that agree', () {
       const strong = SubtitleSyncResult(delay: 2, speed: 1, score: .4, margin: .1, sure: true);
@@ -282,6 +283,189 @@ void main() {
       final r = SubtitleSync.find(pcm,
           windowStart: 0, cues: const [SubtitleCue(5, 6), SubtitleCue(9, 10)]);
       expect(r, isNull);
+    });
+  });
+}
+
+/// What the app's own measuring (speech detector and SubtitleSync.findAll)
+/// answered for The Mentalist S3E18's video (Crazy4ad, named a web copy,
+/// with the DVD's cut) on the owner's laptop, 21 Dec 2026, two minutes at
+/// a time from minute 0: delay, score, margin — for the DVD subtitles
+/// (REWARD), Amazon's web ones (ViSUM) and another web copy (42m32s).
+const _s3e18 = {
+  'dvd': [
+    (-0.86, .62, .18), (-0.93, .59, .35), (-0.39, .57, .34), (-0.38, .41, .21),
+    (-0.38, .42, .24), (-0.31, .58, .34), (-0.27, .53, .26), (-0.33, .52, .36),
+    (-0.02, .50, .25), (-0.06, .57, .36), (-0.01, .57, .28), (-0.01, .64, .22),
+    (-0.04, .66, .21), (-0.07, .33, .19), (0.04, .57, .37), (-0.05, .46, .28),
+    (-0.34, .68, .20), (-0.44, .55, .23), (-0.38, .46, .22), (-0.38, .60, .37),
+    (-0.84, .53, .17),
+  ],
+  'amzn': [
+    (0.00, .54, .05), (-0.23, .57, .27), (-0.63, .51, .22), (-0.66, .45, .20),
+    (-0.57, .42, .22), (-0.65, .59, .30), (-0.60, .46, .22), (-0.81, .35, .12),
+    (-1.53, .41, .10), (-1.41, .49, .26), (-1.44, .52, .17), (-1.49, .59, .16),
+    (-1.41, .63, .13), (-2.31, .29, .15), (-2.32, .55, .30), (-2.41, .40, .20),
+    (-3.39, .62, .11), (-3.45, .48, .09), (-3.42, .45, .13), (-3.45, .59, .34),
+    (-3.40, .53, .19),
+  ],
+  'web': [
+    (1.17, .62, .18), (1.10, .59, .36), (3.12, .57, .36), (3.13, .41, .21),
+    (3.13, .42, .24), (3.20, .58, .34), (3.24, .53, .29), (3.19, .33, .17),
+    (4.98, .50, .25), (4.94, .57, .36), (4.99, .57, .28), (4.99, .64, .22),
+    (4.95, .62, .16), (6.61, .33, .19), (6.72, .57, .37), (6.63, .47, .28),
+    (8.40, .66, .22), (8.32, .55, .23), (8.38, .46, .22), (8.38, .60, .37),
+    (7.92, .53, .17),
+  ],
+};
+
+/// The player's weighing of copies timed by listening (see TimingRivals and
+/// _testCopies), on [_s3e18]'s answers heard in [order] (stretch numbers):
+/// the copy it would show at the end, and those ruled out.
+({String? shown, Set<String> out, Set<String> held}) _replay(
+    List<int> order) {
+  // Named like the video first (both web), as SubtitleService.rank puts
+  // them.
+  const byName = ['web', 'amzn', 'dvd'];
+  final evidence = <String, SubtitleTimingEvidence>{};
+  final timing = <String, double>{};
+  final agreedAt = <String, List<({double start, double end})>>{};
+  final held = <String>{}, out = <String>{};
+  for (final i in order) {
+    final start = i * 120.0, end = start + 120;
+    SubtitleSyncResult answer(String id) {
+      final (d, s, m) = _s3e18[id]![i];
+      return SubtitleSyncResult(delay: d, speed: 1, score: s, margin: m);
+    }
+
+    final timedHere = {
+      for (final id in timing.keys)
+        id: (answer: answer(id), timing: (delay: timing[id]!, speed: 1.0)),
+    };
+    for (final e in timedHere.entries) {
+      if (TimingRivals.agrees(e.value.answer, e.value.timing)) {
+        final at = agreedAt[e.key]!..add((start: start, end: end));
+        if (TimingRivals.heldAcross(at)) held.add(e.key);
+      }
+    }
+    for (final id in TimingRivals.outOfTime(timedHere, held)) {
+      timing.remove(id);
+      agreedAt.remove(id);
+      evidence.remove(id);
+      out.add(id);
+    }
+    for (final id in byName) {
+      if (!timing.containsKey(id)) continue;
+      // Timed: moved when two stretches agree on another timing.
+      final r = answer(id);
+      final ev = evidence[id]!;
+      if (ev.confirms(r, start, end) && (r.delay - timing[id]!).abs() >= 0.4) {
+        timing[id] = r.delay;
+        agreedAt[id] = [...ev.agreed];
+        held.remove(id);
+        if (TimingRivals.heldAcross(ev.agreed)) held.add(id);
+      }
+    }
+    for (final id in byName) {
+      if (timing.containsKey(id)) continue;
+      final ev = evidence.putIfAbsent(
+          id, () => SubtitleTimingEvidence(minApart: out.contains(id) ? 600 : 0));
+      final r = answer(id);
+      if (!ev.confirms(r, start, end)) continue;
+      timing[id] = r.delay;
+      agreedAt[id] = [...ev.agreed];
+      if (TimingRivals.heldAcross(ev.agreed)) held.add(id);
+    }
+  }
+  final timed = byName.where(timing.containsKey).toList();
+  final steady = timed.where(held.contains).toList();
+  return (
+    shown: steady.firstOrNull ?? timed.firstOrNull,
+    out: out,
+    held: held,
+  );
+}
+
+void timingRivalsTests() {
+  group('copies timed by listening, weighed against each other', () {
+    SubtitleSyncResult at(double d, {double score = .3, double margin = .1}) =>
+        SubtitleSyncResult(delay: d, speed: 1, score: score, margin: margin);
+    const t0 = (delay: 0.0, speed: 1.0);
+    const t5 = (delay: 5.0, speed: 1.0);
+
+    test('a stretch rules out a timing only where another copy fits', () {
+      // The web copy 1.6 s out, the DVD's right: the web one goes.
+      expect(
+          TimingRivals.outOfTime({
+            'dvd': (answer: at(0.1), timing: t0),
+            'web': (answer: at(6.6), timing: t5),
+          }, {}),
+          {'web'});
+      // Neither fits here: neither goes (it may be drift, or noise).
+      expect(
+          TimingRivals.outOfTime({
+            'dvd': (answer: at(0.9), timing: t0),
+            'web': (answer: at(6.6), timing: t5),
+          }, {}),
+          isEmpty);
+      // Only a little out (the DVD copy moves within 0.9 s at ad breaks).
+      expect(
+          TimingRivals.outOfTime({
+            'dvd': (answer: at(0.6), timing: t0),
+            'web': (answer: at(5.1), timing: t5),
+          }, {}),
+          isEmpty);
+      // A weak answer rules nothing out; nor one held across the video.
+      final weak = {
+        'dvd': (answer: at(0.1), timing: t0),
+        'web': (answer: at(8, score: .13, margin: .04), timing: t5),
+      };
+      expect(TimingRivals.outOfTime(weak, {}), isEmpty);
+      expect(
+          TimingRivals.outOfTime({
+            'dvd': (answer: at(0.1), timing: t0),
+            'web': (answer: at(8), timing: t5),
+          }, {'web'}),
+          isEmpty);
+    });
+
+    test('a timing holds once it fits at places ten minutes apart', () {
+      expect(
+          TimingRivals.heldAcross([
+            (start: 960, end: 1080),
+            (start: 1080, end: 1200),
+          ]),
+          isFalse);
+      expect(
+          TimingRivals.heldAcross([
+            (start: 960, end: 1080),
+            (start: 1920, end: 2040),
+          ]),
+          isTrue);
+    });
+
+    test('a confirmation tells which stretches agreed (not a seed)', () {
+      final evidence = SubtitleTimingEvidence()..seed(2, 1);
+      expect(evidence.confirms(at(2.1), 300, 420), isTrue);
+      expect(evidence.agreed, [(start: 300.0, end: 420.0)]);
+      final two = SubtitleTimingEvidence();
+      expect(two.confirms(at(2.1), 300, 420), isFalse);
+      expect(two.confirms(at(2.0), 600, 720), isTrue);
+      expect(two.agreed.length, 2);
+    });
+
+    test('The Mentalist S3E18: the DVD copy wins, the web ones go', () {
+      // Watched from minute 16 (as on the laptop: every copy confirmed by
+      // 16–20, the web one +5 s shown first), then on.
+      final mid = _replay([for (var i = 8; i < 21; i++) i]);
+      expect(mid.shown, 'dvd');
+      expect(mid.out, containsAll(['web', 'amzn']));
+      expect(mid.held, contains('dvd'));
+      // From the start.
+      final start = _replay([for (var i = 0; i < 21; i++) i]);
+      expect(start.shown, 'dvd');
+      expect(start.out, contains('web'));
+      expect(start.out, isNot(contains('dvd')));
     });
   });
 }

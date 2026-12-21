@@ -331,6 +331,10 @@ extension _PlayerSubtitles on _PlayerScreenState {
     _lastRefLine = '';
     _subtitleTimings.clear();
     _autoSynced.clear();
+    _agreedAt.clear();
+    _held.clear();
+    _unsteady.clear();
+    _answers.clear();
     _autoSyncTries.clear();
     _autoSyncSeen.clear();
     _heardStretches.clear();
@@ -750,13 +754,114 @@ extension _PlayerSubtitles on _PlayerScreenState {
 
   /// The copy picked in a language: one known to be in time with this
   /// video before any that isn't (shown now, rather than glowing blocks for
-  /// minutes; a better one that's timed later takes over) — and among
-  /// those, by [_subtitleRank]. Signs-only and ruled-out ones last, timed
-  /// or not.
+  /// minutes; a better one that's timed later takes over) — one whose
+  /// timing has held across the video before one heard to fit in one
+  /// place only (see TimingRivals) — and among those, by [_subtitleRank].
+  /// Signs-only and ruled-out ones last, timed or not.
   int _copyRank(SubtitleTrackData s) {
     final rank = _subtitleRank(s);
     if (rank >= 5) return 20 + rank;
-    return (_isTimed(s) ? 0 : 10) + rank;
+    if (!_isTimed(s)) return 10 + rank;
+    return (_steady(s.translatedFrom ?? s) ? 0 : 5) + rank;
+  }
+
+  /// Whether [s] is a downloaded copy timed by listening (or kept so from
+  /// an earlier visit): what TimingRivals weighs against the others.
+  bool _listeningTimed(SubtitleTrackData s) =>
+      s.translatedFrom == null &&
+      !s.isEmbedded &&
+      _autoSynced.contains(s.id) &&
+      !_referenceTimed.contains(s.id) &&
+      !_lineTimed.contains(s.id);
+
+  /// Whether [s]'s timing is settled: not one timed by listening, or one
+  /// whose timing has held at places ten minutes apart (or is in slices,
+  /// each confirmed apart).
+  bool _steady(SubtitleTrackData s) =>
+      !_listeningTimed(s) ||
+      _held.contains(s.id) ||
+      _slicePlans.containsKey(s.id);
+
+  /// [c]'s timing at the stretch [start]–[end], whose answer was [found]:
+  /// the one it's shown with — while it drifts (its file retimed), the
+  /// delay at the nearest point along it.
+  ({double delay, double speed})? _timingAt(
+      SubtitleTrackData c, double start, double end, SubtitleSyncResult found) {
+    final points = _driftPoints[c.id];
+    final overall = _subtitleTimings['drift:${c.id}'];
+    if (_driftPaths.containsKey(c.id) &&
+        overall != null &&
+        points != null &&
+        points.isNotEmpty) {
+      final own = (start + end) / 2 - found.delay;
+      var here = points.first;
+      for (final p in points) {
+        if ((p.at - own).abs() < (here.at - own).abs()) here = p;
+      }
+      return (delay: here.delay, speed: overall.speed);
+    }
+    if (_selectedSubtitle?.id == c.id) {
+      return (delay: _subtitleDelaySeconds, speed: _subtitleSpeed);
+    }
+    return _subtitleTimings[c.id];
+  }
+
+  /// [c] (timed by listening) heard to fit from [start] to [end]: noted;
+  /// once two such stretches are ten minutes apart its timing has held
+  /// across the video — kept so (see TimingRivals). Whether it just did.
+  bool _noteFits(SubtitleTrackData c, double start, double end) {
+    // Not one followed piece by piece as it drifts (its timing there is
+    // what was last heard there, so it always "fits"; one in slices is
+    // settled already).
+    if (_driftPaths.containsKey(c.id)) return false;
+    final at = _agreedAt.putIfAbsent(c.id, () => []);
+    if (!at.any((s) => s.start == start)) at.add((start: start, end: end));
+    if (_held.contains(c.id) || !TimingRivals.heldAcross(at)) return false;
+    _held.add(c.id);
+    print('[sync] ${c.lang} ${c.id}: its timing holds across the video');
+    // Kept so (not for one whose file carries the timing: drifting, or
+    // retimed, kept another way).
+    final timing = _subtitleTimings[c.id];
+    if (timing != null &&
+        !_driftPaths.containsKey(c.id) &&
+        !_retimedPaths.containsKey(c.id)) {
+      unawaited(SubtitleTimingStore()
+          .remember(_timingKey(c), timing, held: true));
+    }
+    return true;
+  }
+
+  /// [c]'s timing ruled out where another copy fitted (see
+  /// TimingRivals.outOfTime): forgotten here and on the other devices, and
+  /// confirmed again only by stretches ten minutes apart (see
+  /// _evidenceFor).
+  void _dropTiming(SubtitleTrackData c, SubtitleSyncResult found) {
+    print('[sync] ${c.lang} ${c.id}: ${found.delay.toStringAsFixed(2)} s '
+        'here, where another copy fits; its timing '
+        '(${_subtitleTimings[c.id]?.delay} s) is dropped');
+    _autoSynced.remove(c.id);
+    _subtitleTimings.remove(c.id);
+    _subtitleTimings.remove('drift:${c.id}');
+    _driftPoints.remove(c.id);
+    _slicePlans.remove(c.id);
+    final drifted = _driftPaths.remove(c.id);
+    if (drifted != null) File(drifted).delete().ignore();
+    _agreedAt.remove(c.id);
+    _held.remove(c.id);
+    _autoSyncTries.remove(c.id);
+    _autoSyncSeen.remove(c.id);
+    _unsteady.add(c.id);
+    unawaited(SubtitleTimingStore().forget(_timingKey(c)));
+    // Still the one shown (none other in time): untimed, as at the start,
+    // and its file as it came.
+    if (_selectedSubtitle?.id == c.id) {
+      _updateState(() {
+        _subtitleDelaySeconds = 0;
+        _subtitleSpeed = 1;
+      });
+      unawaited(_applySubtitleTimingToMpv());
+      if (drifted != null) unawaited(_applySubtitleTrackToPlayer(c));
+    }
   }
 
   /// Whether [s] is known to be in time with the video playing: built into
@@ -1291,12 +1396,63 @@ extension _PlayerSubtitles on _PlayerScreenState {
         if (s.id != source.id &&
             s.url.isNotEmpty &&
             !_rejectedSubtitles.contains(s.id) &&
+            !_unsteady.contains(s.id) &&
             _kindOf(s) != SubtitleKind.signsOnly &&
             !_isTimed(s) &&
             _getLanguageName(s.lang) == language &&
             SubtitleService.sourceOf(s.releaseName ?? '') == video)
           s,
     ].take(_PlayerScreenState._copiesTested).toList();
+  }
+
+  /// [shown] being timed: the copies still tested against each listen
+  /// (with [shown] itself first, to weigh them against: TimingRivals), or
+  /// none. Timed by listening but not yet held across the video: the
+  /// language's other copies, timed or not, as before it was timed — a
+  /// timing heard in one part only can be wrong in the rest (The Mentalist
+  /// S3E18). Held, but made from another kind of video: the ones made from
+  /// the video's kind (see _betterCopiesToTest), which take over once
+  /// they've held too. Otherwise (and for Sinhala, built-in subtitles and
+  /// copies made for the file or retimed) as _betterCopiesToTest says.
+  List<SubtitleTrackData> _rivalsToTest(SubtitleTrackData shown) {
+    if (!_listeningTimed(shown)) return _betterCopiesToTest(shown);
+    final held = _steady(shown);
+    if (held && !SubtitleService.fromOtherSource(shown, _videoNames)) {
+      return const [];
+    }
+    final video = SubtitleService.sourceOf(_videoNames);
+    final language = _getLanguageName(shown.lang);
+    final position = {
+      for (var i = 0; i < _externalSubtitles.length; i++)
+        _externalSubtitles[i].id: i,
+    };
+    final rivals = [
+      for (final s in _externalSubtitles)
+        if (s.id != shown.id &&
+            s.url.isNotEmpty &&
+            !_rejectedSubtitles.contains(s.id) &&
+            !_unsteady.contains(s.id) &&
+            _kindOf(s) != SubtitleKind.signsOnly &&
+            _getLanguageName(s.lang) == language &&
+            // (Settled already: nothing to weigh.)
+            !(_isTimed(s) && _steady(s)) &&
+            (!held || SubtitleService.sourceOf(s.releaseName ?? '') == video))
+          s,
+    ]..sort((a, b) {
+        final byRank = _copyRank(a).compareTo(_copyRank(b));
+        return byRank != 0
+            ? byRank
+            : position[a.id]!.compareTo(position[b.id]!);
+      });
+    if (rivals.isEmpty) return const [];
+    return [shown, ...rivals.take(_PlayerScreenState._copiesTested)];
+  }
+
+  /// Whether copies other than [track]'s own are still tested against each
+  /// listen while it's shown timed (see _rivalsToTest).
+  bool _hasRivals(SubtitleTrackData track) {
+    final source = track.translatedFrom ?? track;
+    return _rivalsToTest(track).any((c) => c.id != source.id);
   }
 
   /// The subtitles' timing, checked by listening while the video plays: a
@@ -1337,20 +1493,20 @@ extension _PlayerSubtitles on _PlayerScreenState {
     if (now.isBefore(_nextSyncLook)) return;
     _nextSyncLook = now.add(const Duration(seconds: 2));
     final timed = _autoSynced.contains(track.id);
-    // Shown, but made from another kind of video: copies made from the
-    // video's kind still tested (see _betterCopiesToTest), listening as
-    // often as while none is timed.
-    final better =
-        timed ? _betterCopiesToTest(track) : const <SubtitleTrackData>[];
+    // Shown timed, but not yet held across the video, or made from another
+    // kind of video: other copies still tested (see _rivalsToTest),
+    // listening as often as while none is timed.
+    final rivals =
+        timed ? _rivalsToTest(track) : const <SubtitleTrackData>[];
     // Sound already heard: the copies (a language just picked) against it,
     // at once.
     if (_heardStretches.any((h) => h.url == _streamUrl) &&
-        (timed ? _untested(better) : _untested(_copiesToTest(track)))) {
+        (timed ? _untested(rivals) : _untested(_copiesToTest(track)))) {
       unawaited(_testCopies());
       return;
     }
     if (!_isPlaying || _isBuffering) return;
-    if (timed && better.isNotEmpty) {
+    if (timed && rivals.isNotEmpty) {
       if (pos < _nextListenAt) return;
     } else if (timed) {
       final tried = _autoSyncTries[track.id];
@@ -1787,7 +1943,17 @@ extension _PlayerSubtitles on _PlayerScreenState {
       if (_heardStretches.length > _PlayerScreenState._stretchesKept) {
         _heardStretches.removeAt(0);
       }
-      if (!checking) await _recheckTiming(track, url, from, end, pcm);
+      if (!checking) {
+        // Others still weighed against it (see _rivalsToTest): first, as
+        // they may rule its timing out and switch to one that fits.
+        if (_hasRivals(track)) await _testCopies();
+        if (mounted &&
+            _streamUrl == url &&
+            _selectedSubtitle?.id == track.id &&
+            _autoSynced.contains(track.id)) {
+          await _recheckTiming(track, url, from, end, pcm);
+        }
+      }
     } catch (e) {
       print('[sync] failed: $e');
     } finally {
@@ -1805,11 +1971,7 @@ extension _PlayerSubtitles on _PlayerScreenState {
         }
       }
     }
-    if (mounted &&
-        _streamUrl == url &&
-        (checking || _betterCopiesToTest(track).isNotEmpty)) {
-      await _testCopies();
-    }
+    if (mounted && _streamUrl == url && checking) await _testCopies();
     SchedulerBinding.instance.removeTimingsCallback(onFrames);
     final droppedNow = mounted ? await dropped() - droppedBefore : 0;
     print('[frames] while listening: $frames frames, $late over 16 ms, '
@@ -1823,11 +1985,24 @@ extension _PlayerSubtitles on _PlayerScreenState {
   Future<void> _recheckTiming(SubtitleTrackData track, String url, double start,
       double end, Int16List pcm) async {
     final cues = await _cuesOf(track);
-    final result = (await _findTimingsInBackground(pcm, start, [cues])).single;
-    _testedOn.add('${track.id}@$start');
+    // (Worked out already when it was weighed against others: _testCopies.)
+    final key = '${track.id}@$start';
+    final result = _answers.containsKey(key)
+        ? _answers[key]
+        : (await _findTimingsInBackground(pcm, start, [cues])).single;
+    _testedOn.add(key);
     print('[sync] ${track.lang} again ${start.round()}–${end.round()} s: '
         '$result');
     if (result == null || !mounted || _streamUrl != url) return;
+    // Fits here: noted (see TimingRivals); once that's ten minutes from
+    // another such stretch, its timing has held across the video.
+    final here = _timingAt(track, start, end, result);
+    if (_listeningTimed(track) &&
+        here != null &&
+        TimingRivals.agrees(result, here) &&
+        _noteFits(track, start, end)) {
+      await _rebuildAvailableSubtitles();
+    }
     if (await _followDrift(track, result, (start + end) / 2)) return;
     final evidence =
         _autoSyncSeen.putIfAbsent(track.id, SubtitleTimingEvidence.new);
@@ -1863,7 +2038,7 @@ extension _PlayerSubtitles on _PlayerScreenState {
     print('[sync] moved: ${result.delay.toStringAsFixed(2)} s, '
         'speed ${result.speed.toStringAsFixed(4)}');
     await _applyConfirmedTiming(track, (delay: delay, speed: result.speed),
-        at: (start + end) / 2);
+        at: (start + end) / 2, agreed: evidence.agreed);
   }
 
   /// A clear answer for [track] (timed already) at [at] seconds of the
@@ -2109,9 +2284,11 @@ extension _PlayerSubtitles on _PlayerScreenState {
   SubtitleTimingEvidence _evidenceFor(SubtitleTrackData c) {
     // A TV broadcast's copy for a video that isn't (or the reverse): two
     // stretches far apart, as its timing can change at each ad break; and
-    // not from an earlier episode, cut at other places.
+    // not from an earlier episode, cut at other places. So too a copy
+    // whose timing was ruled out where another fitted (see _dropTiming).
     final broadcast = !c.isEmbedded &&
-        SubtitleService.broadcastMismatch(c, _videoNames);
+        (SubtitleService.broadcastMismatch(c, _videoNames) ||
+            _unsteady.contains(c.id));
     final evidence = SubtitleTimingEvidence(
         minApart: broadcast ? _PlayerScreenState._broadcastApart : 0);
     final key = broadcast ? null : _seriesTimingKey(c);
@@ -2126,12 +2303,19 @@ extension _PlayerSubtitles on _PlayerScreenState {
   }
 
   /// [track]'s timing confirmed: kept (for this copy, next time too), and
-  /// put on screen if it's the one shown.
+  /// put on screen if it's the one shown. [agreed]: the stretches that
+  /// confirmed it (see TimingRivals).
   Future<void> _applyConfirmedTiming(
       SubtitleTrackData track, ({double delay, double speed}) timing,
-      {double? at}) async {
+      {double? at,
+      List<({double start, double end})> agreed = const []}) async {
     _autoSynced.add(track.id);
     _subtitleTimings[track.id] = timing;
+    // A new timing: where it's been heard to fit starts afresh.
+    _held.remove(track.id);
+    _agreedAt[track.id] = [...agreed];
+    final held = TimingRivals.heldAcross(agreed);
+    if (held) _held.add(track.id);
     _subtitleTimings.remove('drift:${track.id}');
     _slicePlans.remove(track.id);
     // One timing for the film again: points along it start afresh.
@@ -2146,7 +2330,7 @@ extension _PlayerSubtitles on _PlayerScreenState {
     // (Not for one shown retimed: the timing's on top of its retimed copy,
     // which next time may not be.)
     if (!_retimedPaths.containsKey((track.translatedFrom ?? track).id)) {
-      unawaited(_rememberTiming(track, timing: timing));
+      unawaited(_rememberTiming(track, timing: timing, held: held));
     }
     if (_selectedSubtitle?.id == track.id) {
       _updateState(() {
@@ -2200,16 +2384,17 @@ extension _PlayerSubtitles on _PlayerScreenState {
   Future<void> _testCopies() async {
     final track = _selectedSubtitle;
     if (_testingCopies || track == null) return;
-    // Timed already: only copies made from the video's kind, when the one
-    // shown isn't (see _betterCopiesToTest).
-    final better = _isTimed(track) ? _betterCopiesToTest(track) : null;
-    if (better != null && better.isEmpty) return;
+    // Timed already: the copies still weighed against it (see
+    // _rivalsToTest), itself among them.
+    final rivals = _isTimed(track) ? _rivalsToTest(track) : null;
+    if (rivals != null && rivals.isEmpty) return;
     final url = _streamUrl;
-    final copies = better ?? _copiesToTest(track);
+    final copies = rivals ?? _copiesToTest(track);
     if (copies.isEmpty) return;
     _testingCopies = true;
     final confirmed = <SubtitleTrackData>[];
     var rejected = false;
+    var reranked = false;
     try {
       final cues = <String, List<SubtitleCue>>{};
       await Future.wait(copies.map((c) async {
@@ -2261,11 +2446,62 @@ extension _PlayerSubtitles on _PlayerScreenState {
         print('[sync] ${batch.length} subtitles against '
             '${h.start.round()}–${h.end.round()} s '
             '(${took.elapsedMilliseconds} ms):');
+        // Copies timed by listening, weighed against each other here (see
+        // TimingRivals): where each fits, and which this stretch rules out.
+        final timedHere = <String,
+            ({SubtitleSyncResult answer, ({double delay, double speed}) timing})>{};
+        for (var i = 0; i < batch.length; i++) {
+          final c = batch[i];
+          final r = results[i];
+          _answers['${c.id}@${h.start}'] = r;
+          if (r == null || !_listeningTimed(c)) continue;
+          final timing = _timingAt(c, h.start, h.end, r);
+          if (timing == null) continue;
+          timedHere[c.id] = (answer: r, timing: timing);
+          if (TimingRivals.agrees(r, timing) && _noteFits(c, h.start, h.end)) {
+            reranked = true;
+          }
+        }
+        final out = TimingRivals.outOfTime(timedHere, {
+          for (final c in batch)
+            if (_steady(c)) c.id,
+        });
         for (var i = 0; i < batch.length; i++) {
           final c = batch[i];
           final r = results[i];
           _testedOn.add('${c.id}@${h.start}');
           print('[sync]   ${c.lang} ${c.id}: $r');
+          if (r != null && out.contains(c.id)) {
+            _dropTiming(c, r);
+            reranked = true;
+            continue;
+          }
+          // One timed by listening, not shown (the one shown is checked by
+          // _recheckTiming): moved when two separate stretches agree on
+          // another timing, as the one shown is — timed in the noisy first
+          // minutes, it was never moved again (The Mentalist S3E18's DVD
+          // copy: -0.9 s there, -0.3 s through the next ten).
+          final timing = timedHere[c.id]?.timing;
+          if (r != null &&
+              timing != null &&
+              _selectedSubtitle?.id != c.id &&
+              !_driftPaths.containsKey(c.id)) {
+            final evidence =
+                _autoSyncSeen.putIfAbsent(c.id, () => _evidenceFor(c));
+            if (evidence.confirms(r, h.start, h.end) &&
+                ((r.delay - timing.delay).abs() >=
+                        _PlayerScreenState._autoSyncMinChange ||
+                    (r.speed - timing.speed).abs() >= 0.001)) {
+              print('[sync] ${c.lang} ${c.id} moved: two stretches agree on '
+                  '${r.delay.toStringAsFixed(2)} s');
+              await _applyConfirmedTiming(
+                  c, (delay: (r.delay * 100).round() / 100, speed: r.speed),
+                  at: (h.start + h.end) / 2, agreed: evidence.agreed);
+              reranked = true;
+              if (!mounted || _streamUrl != url) return;
+            }
+            continue;
+          }
           if (r == null || _autoSynced.contains(c.id)) continue;
           final evidence =
               _autoSyncSeen.putIfAbsent(c.id, () => _evidenceFor(c));
@@ -2279,7 +2515,7 @@ extension _PlayerSubtitles on _PlayerScreenState {
               '${r.delay.toStringAsFixed(2)} s');
           await _applyConfirmedTiming(
               c, (delay: (r.delay * 100).round() / 100, speed: r.speed),
-              at: (h.start + h.end) / 2);
+              at: (h.start + h.end) / 2, agreed: evidence.agreed);
           confirmed.add(c);
           if (!mounted || _streamUrl != url) return;
         }
@@ -2291,8 +2527,9 @@ extension _PlayerSubtitles on _PlayerScreenState {
     }
     if (!mounted || _streamUrl != url) return;
     final language = _getLanguageName(track.lang);
-    if (confirmed.isNotEmpty || rejected) {
-      // A timed copy of the language now comes first: switched to. One of
+    if (confirmed.isNotEmpty || rejected || reranked) {
+      // A timed copy of the language now comes first: switched to (or one
+      // whose timing held, or the next, the shown one's ruled out). One of
       // another language: the language's retimed against it.
       if (confirmed.isNotEmpty) _noFitLanguage = null;
       await _rebuildAvailableSubtitles();
@@ -2615,9 +2852,10 @@ extension _PlayerSubtitles on _PlayerScreenState {
   Future<void> _rememberTiming(
     SubtitleTrackData track, {
     ({double delay, double speed})? timing,
+    bool held = false,
   }) async {
     final t = timing ?? (delay: _subtitleDelaySeconds, speed: _subtitleSpeed);
-    await SubtitleTimingStore().remember(_timingKey(track), t);
+    await SubtitleTimingStore().remember(_timingKey(track), t, held: held);
   }
 
   /// [track]'s timing kept from an earlier visit (see _rememberTiming).
@@ -2745,6 +2983,12 @@ extension _PlayerSubtitles on _PlayerScreenState {
       if (saved != null) {
         timing = (delay: saved.delay, speed: saved.speed);
         _autoSynced.add(track.id);
+        // Held across the video when it was kept: settled. Otherwise (kept
+        // by older versions too) checked against the other copies as they
+        // play (see _rivalsToTest).
+        if (SubtitleTimingStore().heldOf(_timingKey(track))) {
+          _held.add(track.id);
+        }
         // Kept in slices: shown at the slice's delay meanwhile, then its
         // file retimed to them.
         final pieces = SubtitleTimingStore().piecesOf(_timingKey(track));

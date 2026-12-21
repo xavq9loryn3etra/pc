@@ -8,8 +8,14 @@
   "ios": {
     "min_required_version": "4.3.7"
   },
-  "latest_version": "4.10.2",
+  "latest_version": "4.10.3",
   "release_notes": [
+    {
+      "version": "4.10.3",
+      "notes": [
+        "Subtitles stay in time through the whole episode. Before, they could fit one part and drift seconds early or late in the rest."
+      ]
+    },
     {
       "version": "4.10.2",
       "notes": [
@@ -41,12 +47,6 @@
       "version": "4.9.3",
       "notes": [
         "On Windows, Popcorn no longer sometimes stays running in the background after you close it, which stopped it from opening again until it was ended in Task Manager."
-      ]
-    },
-    {
-      "version": "4.9.2",
-      "notes": [
-        "On Windows with two screens, Popcorn no longer gets smaller each time it opens and then stops opening at all. It opens where you left it, at the same size."
       ]
     }
   ]

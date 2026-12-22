@@ -100,4 +100,75 @@ void main() {
     // "Intro" at 40 min of 60 is too late to be one; "End Credits" fits.
     expect(out.map((s) => s.type), [SkipSegmentType.credits]);
   });
+
+  test('one episode\'s credits are not taken for a double copy\'s '
+      '(The Mentalist S3E23)', () {
+    // Both services' answers: the intro agrees, the credits don't.
+    // TheIntroDB's are from the 43-minute episode, IntroDB.app's from
+    // the 85:02 copy with part 2 after part 1.
+    const theIntroDb = [
+      SkipSegment(
+        type: SkipSegmentType.intro,
+        start: Duration(seconds: 312),
+        end: Duration(seconds: 320),
+        source: 'theintrodb',
+      ),
+      SkipSegment(
+        type: SkipSegmentType.credits,
+        start: Duration(milliseconds: 2495098),
+        source: 'theintrodb',
+      ),
+    ];
+    const copy = Duration(seconds: 5102);
+    const introDb = [
+      SkipSegment(
+        type: SkipSegmentType.intro,
+        start: Duration(seconds: 312),
+        end: Duration(seconds: 320),
+        source: 'introdb',
+        referenceLength: copy,
+      ),
+      SkipSegment(
+        type: SkipSegmentType.credits,
+        start: Duration(seconds: 5073),
+        end: Duration(seconds: 5102),
+        source: 'introdb',
+        referenceLength: copy,
+      ),
+    ];
+    final both = SkipSegmentsService.combine(theIntroDb, introDb);
+    // The intros agree: TheIntroDB's intro is from a copy that starts
+    // alike; its credits are not known to be from this copy's length.
+    expect(both[0].referenceLength, copy);
+    expect(both[1].referenceLength, isNull);
+    var out = service.alignToFile(both, const Duration(seconds: 5102));
+    final credits = out.singleWhere((s) => s.type == SkipSegmentType.credits);
+    expect(credits.start, const Duration(seconds: 5073));
+    // IntroDB.app not answering: TheIntroDB's credits halfway through the
+    // file are not credits.
+    out = service.alignToFile(theIntroDb, const Duration(seconds: 5102));
+    expect(out.map((s) => s.type), [SkipSegmentType.intro]);
+    // On the 43-minute episode they are.
+    out = service.alignToFile(theIntroDb, const Duration(seconds: 2560));
+    expect(out.last.start, const Duration(milliseconds: 2495098));
+  });
+
+  test('credits that agree: the whole copy is the same length', () {
+    const theIntroDb = [
+      SkipSegment(
+        type: SkipSegmentType.recap,
+        start: Duration.zero,
+        end: Duration(seconds: 40),
+        source: 'theintrodb',
+      ),
+      SkipSegment(
+        type: SkipSegmentType.credits,
+        start: Duration(seconds: 2844),
+        source: 'theintrodb',
+      ),
+    ];
+    final both = SkipSegmentsService.combine(theIntroDb, [_intro, _credits]);
+    expect(both.take(2).map((s) => s.referenceLength), [_reference, _reference]);
+    expect(SkipSegmentsService.combine(theIntroDb, null), theIntroDb);
+  });
 }

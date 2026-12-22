@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 
 /// Type of skippable segment in a movie or TV episode.
 enum SkipSegmentType {
@@ -382,36 +383,58 @@ class SkipSegmentsService {
     // failed). Not merged here: which of the two to use for a part both
     // have depends on the file played (see alignToFile) — they can differ
     // by minutes, measured on different copies.
-    var theIntroDb = results.first ?? const <SkipSegment>[];
-    final introDb = results.length > 1 ? results[1] : null;
-
-    // Only IntroDB.app says how long its copy was. Where TheIntroDB's
-    // times agree with it (a part both have, within 3 s), they were
-    // measured on the same copy, and get that length too.
-    final reference = introDb
-        ?.map((s) => s.referenceLength)
-        .whereType<Duration>()
-        .firstOrNull;
-    if (reference != null) {
-      final sameCopy = theIntroDb.any((a) => introDb!.any((b) =>
-          a.type == b.type &&
-          (a.start - b.start).abs() <= const Duration(seconds: 3)));
-      if (sameCopy) {
-        theIntroDb = [
-          for (final s in theIntroDb)
-            s.referenceLength != null
-                ? s
-                : s._copy(referenceLength: reference),
-        ];
-      }
-    }
-
-    final merged = [...theIntroDb, ...?introDb];
+    final merged = combine(results.first ?? const [],
+        results.length > 1 ? results[1] : null);
     // Remembered only when every lookup got an answer: one that failed (no
     // connection, a timeout) is tried again the next time this is played.
     if (!results.contains(null)) _apiCache[cacheKey] = merged;
     return merged;
   }
+
+  /// Both services' segments, TheIntroDB's first. Only IntroDB.app says
+  /// how long its copy was; TheIntroDB's segments get that length too
+  /// where they were plainly measured on the same copy:
+  ///  * both have the credits (or preview) within 3 s: parts timed from
+  ///    the end agree, so the copies are as long — all of them;
+  ///  * both have only the intro (or recap) within 3 s: the copies start
+  ///    alike, which says nothing of their length — only TheIntroDB's
+  ///    intro and recap. (The Mentalist S3E23: the intro at 5:12 in both,
+  ///    but TheIntroDB's credits at 41:35 "to the end" were from the
+  ///    43-minute episode, IntroDB.app's at 84:33 from the 85-minute copy
+  ///    with part 2 after it. Taken as the same copy, the 41:35 credits
+  ///    won, and half the file was credits.)
+  @visibleForTesting
+  static List<SkipSegment> combine(
+    List<SkipSegment> theIntroDb,
+    List<SkipSegment>? introDb,
+  ) {
+    final reference = introDb
+        ?.map((s) => s.referenceLength)
+        .whereType<Duration>()
+        .firstOrNull;
+    if (reference != null) {
+      bool agree(bool Function(SkipSegmentType) kind) => theIntroDb.any(
+          (a) =>
+              kind(a.type) &&
+              introDb!.any((b) =>
+                  a.type == b.type &&
+                  (a.start - b.start).abs() <= const Duration(seconds: 3)));
+      final sameLength = agree(_atTheEnd);
+      final sameStart = sameLength || agree((t) => !_atTheEnd(t));
+      theIntroDb = [
+        for (final s in theIntroDb)
+          s.referenceLength == null &&
+                  (sameLength || (sameStart && !_atTheEnd(s.type)))
+              ? s._copy(referenceLength: reference)
+              : s,
+      ];
+    }
+    return [...theIntroDb, ...?introDb];
+  }
+
+  /// Parts timed from the end of the video: the credits and a preview.
+  static bool _atTheEnd(SkipSegmentType type) =>
+      type == SkipSegmentType.credits || type == SkipSegmentType.preview;
 
   /// A lookup's failure: "nothing known for this title" (404) is an
   /// answer, and an empty list; anything else (no connection, a timeout,
@@ -590,6 +613,12 @@ class SkipSegmentsService {
         seg = seg._copy(clearEnd: true); // Up to the end.
       }
       if (seg.end != null && seg.end! <= seg.start) continue;
+      // Where it sits, as for the file's own chapters: an intro or recap
+      // in the first 40%, credits or a preview in the last 40%. Times
+      // measured on a shorter copy (one episode, where the file has two)
+      // would otherwise end the story halfway.
+      final at = seg.start.inMilliseconds / fileLength.inMilliseconds;
+      if (_atTheEnd(seg.type) ? at < 0.6 : at > 0.4) continue;
       aligned.add(seg);
     }
     return _pickPerType(aligned, fileLength);

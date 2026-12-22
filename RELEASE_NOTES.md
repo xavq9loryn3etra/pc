@@ -13,6 +13,10 @@ will notice. Keep each line short and free of technical words.
 - A new **middle or first** number (4.5.x → 4.6.0) is a big update: everyone
   older sees the full-screen update when they open the app.
 
+## 4.10.4
+
+- Episodes that come as two parts in one video no longer treat the second part as end credits, and aren't marked as watched halfway through.
+
 ## 4.10.3
 
 - Subtitles stay in time through the whole episode. Before, they could fit one part and drift seconds early or late in the rest.

@@ -8,8 +8,14 @@
   "ios": {
     "min_required_version": "4.3.7"
   },
-  "latest_version": "4.10.3",
+  "latest_version": "4.10.4",
   "release_notes": [
+    {
+      "version": "4.10.4",
+      "notes": [
+        "Episodes that come as two parts in one video no longer treat the second part as end credits, and aren't marked as watched halfway through."
+      ]
+    },
     {
       "version": "4.10.3",
       "notes": [
@@ -41,12 +47,6 @@
         "On Android TVs, films play more lightly: the TV now puts the picture on screen itself.",
         "On Windows, Popcorn opens more smoothly and responds to clicks sooner after it starts.",
         "On Windows, buttons no longer switch between frosted and plain black from one day to the next."
-      ]
-    },
-    {
-      "version": "4.9.3",
-      "notes": [
-        "On Windows, Popcorn no longer sometimes stays running in the background after you close it, which stopped it from opening again until it was ended in Task Manager."
       ]
     }
   ]

@@ -31,6 +31,17 @@ class ResolveCancelledException implements Exception {
   const ResolveCancelledException();
 }
 
+/// A copy that isn't the real thing, found once its files were seen (see
+/// [StreamResolver.insideProblem]): a program inside, or another film's
+/// video. Never shown to the viewer as such; it's left out from then on.
+class FakeCopyException implements Exception {
+  final String problem;
+  const FakeCopyException(this.problem);
+
+  @override
+  String toString() => 'Not the real film: $problem';
+}
+
 /// One quality the user can pick (4K, 1080p, ...) instead of a specific
 /// torrent: [streams] holds every torrent of that quality, best pick first.
 /// Playing an option starts [best] and falls back through the rest, so the
@@ -113,11 +124,14 @@ class StreamResolver {
         '${stopwatch.elapsedMilliseconds} ms');
     final cinemaOnly = title?.isCinemaOnly ?? false;
     await _loadWrongCopies();
+    await _loadHardCodedCopies();
     var streams = found
         .where((s) =>
             !isWrongCopy(imdbId, s.infoHash) &&
             tierOf(s) > 0 &&
             !_isCamRecording(s, title) &&
+            // Nor one with subtitles burnt into the picture.
+            !isHardCoded(s, title) &&
             (!cinemaOnly || _isHomeRelease(s, title)) &&
             !_isExtra(s, title) &&
             !(type != 'movie' && (season ?? 1) > 0 && _isSpecial(s, title)) &&
@@ -127,6 +141,11 @@ class StreamResolver {
             !saysAnotherFilm(s, title) &&
             !tooSmallFor(s, title))
         .toList();
+    // A film in cinemas has fakes named like home releases: the best of
+    // each quality are looked inside first (see _withoutFakes).
+    if (cinemaOnly && title != null) {
+      streams = await _withoutFakes(streams, imdbId, title);
+    }
     // English audio for titles made in English. For one made in another
     // language, the audio chosen for it (AudioLanguageService, the
     // original by default): for, say, a Tamil film, an untagged (assumed
@@ -400,6 +419,18 @@ class StreamResolver {
     'hta', 'ps1', 'jar', 'apk', 'xapk',
   };
 
+  /// The first of [files] that runs as a program, if any.
+  static FileInfo? _programIn(List<FileInfo> files) {
+    for (final f in files) {
+      final name = f.name.toLowerCase();
+      final dot = name.lastIndexOf('.');
+      if (dot > 0 && _programTypes.contains(name.substring(dot + 1))) {
+        return f;
+      }
+    }
+    return null;
+  }
+
   /// What's wrong inside a copy, from its [files] — once connected, before
   /// it plays — or null if nothing: a program among them, or the file to
   /// play (the one [fileIdx] names, or the largest video) named for
@@ -408,13 +439,8 @@ class StreamResolver {
   static String? insideProblem(
       List<FileInfo> files, int? fileIdx, Movie? title) {
     if (files.isEmpty) return null;
-    for (final f in files) {
-      final name = f.name.toLowerCase();
-      final dot = name.lastIndexOf('.');
-      if (dot > 0 && _programTypes.contains(name.substring(dot + 1))) {
-        return 'it holds a program (${f.name})';
-      }
-    }
+    final program = _programIn(files);
+    if (program != null) return 'it holds a program (${program.name})';
     if (title == null) return null;
     FileInfo? playing;
     if (fileIdx != null) {
@@ -436,6 +462,85 @@ class StreamResolver {
                     showTitle: title.title, startYear: title.year)));
     return fits ? null : 'its video is named for another film ($path)';
   }
+
+  /// How many copies of each quality [_withoutFakes] looks inside, and of
+  /// all qualities together.
+  static const _lookInsidePerQuality = 2;
+  static const _lookInsideAtMost = 8;
+
+  /// How long [_withoutFakes] waits for the copies' files before the list
+  /// goes out with those not seen yet still in it (Play looks again).
+  static const _lookInsideWait = Duration(seconds: 8);
+
+  // Copies seen to hold the real thing, as "<imdb id>:<info hash>": not
+  // looked inside again this run.
+  static final Set<String> _seenReal = {};
+
+  /// [streams] without the fakes among the best of each quality: their
+  /// files are fetched (a few KB each, none of the video), and a copy with
+  /// a program inside, or another film's video ([insideProblem]), is left
+  /// out and remembered as a wrong copy ([markWrongCopy]), so it's never
+  /// offered again. Avengers: Doomsday, five days in cinemas: its only
+  /// Full HD copy, "1080p WEB", held "...GRACE.exe", and its Play button
+  /// led nowhere. A copy whose files don't come within [_lookInsideWait]
+  /// stays in (if it turns out a fake later, it's remembered then).
+  Future<List<TorrentStream>> _withoutFakes(
+      List<TorrentStream> streams, String imdbId, Movie title) async {
+    final perTier = <int, int>{};
+    final toSee = <TorrentStream>[];
+    for (final s in streams) {
+      if (toSee.length >= _lookInsideAtMost) break;
+      final tier = tierOf(s);
+      if ((perTier[tier] ?? 0) >= _lookInsidePerQuality) continue;
+      perTier[tier] = (perTier[tier] ?? 0) + 1;
+      if (_seenReal.contains('$imdbId:${s.infoHash.toLowerCase()}')) continue;
+      toSee.add(s);
+    }
+    if (toSee.isEmpty) return streams;
+    final stopwatch = Stopwatch()..start();
+    final fakes = <String>{};
+    await Future.wait([
+      for (final s in toSee)
+        _engine
+            .lookInside(s.infoHash, trackers: s.trackers)
+            .then((files) async {
+              final problem = insideProblem(files, s.fileIdx, title);
+              if (problem == null) {
+                _seenReal.add('$imdbId:${s.infoHash.toLowerCase()}');
+                return;
+              }
+              fakes.add(s.infoHash.toLowerCase());
+              await noteFake(imdbId, s.infoHash, problem);
+            })
+            .catchError((Object _) {})
+            .timeout(_lookInsideWait, onTimeout: () {}),
+    ]);
+    print('[timing] looked inside ${toSee.length} copies in '
+        '${stopwatch.elapsedMilliseconds} ms: ${fakes.length} fake');
+    if (fakes.isEmpty) return streams;
+    return [
+      for (final s in streams)
+        if (!fakes.contains(s.infoHash.toLowerCase())) s,
+    ];
+  }
+
+  /// Copy [infoHash] of [imdbId] isn't the real thing ([problem], from
+  /// [insideProblem]): remembered as a wrong copy, so it's never offered
+  /// for it again, and taken out of the engine unless it's playing.
+  static Future<void> noteFake(
+      String imdbId, String infoHash, String problem) async {
+    print('Fake copy $infoHash left out: $problem');
+    // At once, for whoever lists the copies next (the popup, as soon as
+    // the start fails); saved below.
+    _wrongCopies.add('$imdbId:${infoHash.toLowerCase()}');
+    TorrentEngineService.instance.discardFake(infoHash);
+    await markWrongCopy(imdbId, infoHash);
+  }
+
+  /// Ends what looking inside [streams] (see [_withoutFakes]) left in the
+  /// engine and no head start or Play took over — for a page being left.
+  void putAway(List<TorrentStream> streams) =>
+      _engine.putAway([for (final s in streams) s.infoHash]);
 
   // Copies found to be of another film than the one they're listed for
   // (the player saw their length was wrong — see [wrongLength]), as
@@ -556,6 +661,57 @@ class StreamResolver {
     return pattern
         .allMatches(stream.name)
         .any((m) => !ownWords.contains(m[0]!.toLowerCase()));
+  }
+
+  // Subtitles burnt into the picture: "HC", "HCSub", "HC-Subs", "HardSub",
+  // "Hard-Coded", "KORSUB".
+  static final _hardCodedPattern = RegExp(
+      r'(?<![A-Za-z])(hc[ .-]?subs?|hc|hard[ .-]?(coded|subs?|subbed)'
+      r'|kor[ .-]?subs?)(?![A-Za-z])',
+      caseSensitive: false);
+
+  /// Whether [stream]'s name says it has subtitles burnt into the picture
+  /// ("Kraven.The.Hunter.2024.1080p.HC.WebRip.X264.COLLECTiVE"): left out
+  /// like cinema recordings, as on Netflix no film has another language's
+  /// subtitles stuck on it (owner, 23 Dec 2026).
+  @visibleForTesting
+  static bool isHardCoded(TorrentStream stream, Movie? title) =>
+      _namedAs(_hardCodedPattern, stream, title);
+
+  // Copies seen to have subtitles burnt into the picture though their name
+  // doesn't say so, by lowercase info hash (see noteHardCoded): last of
+  // their quality. Saved, the latest 500.
+  static Set<String> _hardCodedCopies = {};
+  static Future<void>? _hardCodedCopiesLoaded;
+  static const _hardCodedCopiesKey = 'hard_coded_copies_v1';
+
+  static Future<void> _loadHardCodedCopies() =>
+      _hardCodedCopiesLoaded ??= SharedPreferences.getInstance().then((prefs) {
+        _hardCodedCopies = {...?prefs.getStringList(_hardCodedCopiesKey)};
+      }).catchError((Object _) {});
+
+  /// Whether copy [infoHash] was seen to have subtitles in the picture.
+  static bool seenHardCoded(String infoHash) =>
+      _hardCodedCopies.contains(infoHash.toLowerCase());
+
+  /// Copy [infoHash] has subtitles burnt into the picture, by the evidence
+  /// of the subtitles made for its very file (see PlayerScreen's
+  /// _fingerprintSubtitles): from now on it goes after every other copy of
+  /// its quality (see _bestFirst). Not left out: that evidence is someone's
+  /// upload, which is now and then for another file.
+  static Future<void> noteHardCoded(String infoHash) async {
+    await _loadHardCodedCopies();
+    final key = infoHash.toLowerCase();
+    if (_hardCodedCopies.contains(key)) return;
+    print('Copy $key has subtitles in the picture: last of its quality now');
+    _hardCodedCopies.add(key);
+    final list = _hardCodedCopies.toList();
+    final kept = list.length > 500 ? list.sublist(list.length - 500) : list;
+    _hardCodedCopies = kept.toSet();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_hardCodedCopiesKey, kept);
+    } catch (_) {}
   }
 
   /// Whether [stream] was filmed in a cinema, whatever resolution it
@@ -1158,6 +1314,11 @@ class StreamResolver {
         final pb = sb.infoHash.toLowerCase() == preferHash.toLowerCase();
         if (pa != pb) return pa ? -1 : 1;
       }
+      // One seen to have subtitles in the picture (see noteHardCoded)
+      // after every other, however well shared.
+      final hca = seenHardCoded(sa.infoHash),
+          hcb = seenHardCoded(sb.infoHash);
+      if (hca != hcb) return hca ? 1 : -1;
       // No English audio goes last whatever its sharers.
       final la = languageRank(sa), lb = languageRank(sb);
       if ((la == 2) != (lb == 2)) return la == 2 ? 1 : -1;
@@ -1296,7 +1457,11 @@ class StreamResolver {
     // What's being played, to look inside each copy for (see
     // [insideProblem]).
     Movie? title,
+    // Its IMDb id (else [title]'s own), to remember a fake copy under (see
+    // [noteFake]).
+    String? imdbId,
   }) async {
+    final fakeKey = imdbId ?? title?.imdbId ?? title?.id;
     var ordered = [
       selected,
       ...allStreams.where((s) =>
@@ -1347,11 +1512,18 @@ class StreamResolver {
         try {
           // Its files, before a byte of video: another film's, or a
           // program, and it's a failed start — the next copy goes.
-          final problem =
-              insideProblem(_engine.filesOf(id), candidate.fileIdx, title);
+          final files = _engine.filesOf(id);
+          final problem = insideProblem(files, candidate.fileIdx, title);
           if (problem != null) {
             print('Copy $number left out: $problem');
-            throw Exception(problem);
+            // Remembered for good — but a series' pack only for a program
+            // inside: its other episodes' files may be fine.
+            if (fakeKey != null &&
+                fakeKey.isNotEmpty &&
+                (title?.type != 'tv' || _programIn(files) != null)) {
+              unawaited(noteFake(fakeKey, candidate.infoHash, problem));
+            }
+            throw FakeCopyException(problem);
           }
           final result =
               await _engine.startStream(id, fileIndex: candidate.fileIdx);
@@ -1367,7 +1539,8 @@ class StreamResolver {
           outcome.complete(
               StreamResolveResult(stream: candidate, result: result));
         } catch (e) {
-          _engine.discardFailedStart(id);
+          // A fake's already out (see noteFake).
+          if (e is! FakeCopyException) _engine.discardFailedStart(id);
           failed++;
           if (failed == candidates.length) {
             outcome.completeError(e);

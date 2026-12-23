@@ -1,5 +1,6 @@
 import 'package:flutter_client/models/movie.dart';
 import 'package:flutter_client/services/torrent/stream_resolver.dart';
+import 'package:flutter_client/services/torrent/torrent_index_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:libtorrent_flutter/libtorrent_flutter.dart';
 
@@ -23,7 +24,45 @@ Movie film(String title, int year, {String type = 'movie'}) => Movie(
       inCinemas: false,
     );
 
+TorrentStream named(String name) => TorrentStream(
+      infoHash: '0' * 40,
+      title: name,
+      name: name,
+    );
+
 void main() {
+  group('subtitles burnt into the picture are left out', () {
+    final kraven = film('Kraven the Hunter', 2024);
+    bool hc(String name) => StreamResolver.isHardCoded(named(name), kraven);
+
+    test('named so', () {
+      expect(hc('Kraven.The.Hunter.2024.1080p.HC.WebRip.X264.COLLECTiVE'), isTrue);
+      expect(hc('Kraven.-.The Hunter.2024.1080p.WEBRip.DUAL.DD2.0.x264.HCSub-xCLuMsYx'),
+          isTrue);
+      expect(hc('Movie 2024 720p HC-Subs WEBRip'), isTrue);
+      expect(hc('Movie.2024.HardSub.1080p'), isTrue);
+      expect(hc('Movie.2024.Hard-Coded.1080p'), isTrue);
+      expect(hc('Movie.2024.KORSUB.HDRip.x264'), isTrue);
+    });
+
+    test('not other names', () {
+      expect(hc('Kraven.The.Hunter.2024.1080p.WEBRip.1400MB.DD5.1.x264-GalaxyRG'),
+          isFalse);
+      expect(hc('Kraven.Il.Cacciatore.2024.1080p.WEB-DL.DDP5.1.H.264-FHC.mkv'),
+          isFalse);
+      expect(hc('Kraven the Hunter 2024 1080p NF WEB-DL DDP5 1 Atmos HEVC-Saon'),
+          isFalse);
+      expect(hc('Kraven.the.Hunter.2024.1080p.MA.WEBRip.10Bit.DDP5.1.x265-Asiimov'),
+          isFalse);
+    });
+
+    test("not a word of the film's own name", () {
+      final film2 = film('HC', 2020);
+      expect(StreamResolver.isHardCoded(named('HC.2020.1080p.WEB-DL'), film2),
+          isFalse);
+    });
+  });
+
   group('a film far off its length is another film', () {
     Duration minutes(int m) => Duration(minutes: m);
 

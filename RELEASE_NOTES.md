@@ -13,6 +13,13 @@ will notice. Keep each line short and free of technical words.
 - A new **middle or first** number (4.5.x → 4.6.0) is a big update: everyone
   older sees the full-screen update when they open the app.
 
+## 4.10.5
+
+- Subtitles now follow what's actually said: versions retold from another language are only used until a proper one is ready.
+- Copies of a film with another language's subtitles stuck on the picture are no longer picked.
+- Fake copies of new films are skipped. A film with no real copy yet now simply says "Still in cinemas".
+- Clearer messages when a quality won't start.
+
 ## 4.10.4
 
 - Episodes that come as two parts in one video no longer treat the second part as end credits, and aren't marked as watched halfway through.

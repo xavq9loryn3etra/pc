@@ -349,6 +349,7 @@ extension _PlayerSubtitles on _PlayerScreenState {
     // Another video: subtitles that didn't fit the last may fit this one.
     _rejectedSubtitles.clear();
     _kindCache.clear();
+    _earlyCache.clear();
     _conflictCache.clear();
     _cuesFailed.clear();
     _resyncing = null;
@@ -596,6 +597,19 @@ extension _PlayerSubtitles on _PlayerScreenState {
     final exact = found.where((s) => s.matchesFile).toList();
     print('[subtitles] fingerprint ${fingerprint.hash}: '
         '${exact.length} made for this file');
+    // Subtitles made for this very file named for a recording with them
+    // burnt into the picture: so is this one, whatever its own name says
+    // (Kraven the Hunter's GalaxyRG copy, with Arabic in the picture: an
+    // English and a Bulgarian "…HC.WebRip…" were made for it). Played
+    // after the other copies of its quality from now on.
+    final hardCoded = exact
+        .where((s) => SubtitleService.namesHardCoded(s.releaseName ?? ''))
+        .toList();
+    if (hardCoded.isNotEmpty && _currentStream.infoHash.isNotEmpty) {
+      print('[subtitles] made for a hard-coded copy: '
+          '${hardCoded.map((s) => s.releaseName).join(', ')}');
+      unawaited(StreamResolver.noteHardCoded(_currentStream.infoHash));
+    }
     if (!mounted || _streamUrl != url || exact.isEmpty) return;
     final ids = {for (final s in exact) s.id};
     _externalSubtitles = [
@@ -752,17 +766,27 @@ extension _PlayerSubtitles on _PlayerScreenState {
   SubtitleKind _kindOf(SubtitleTrackData s) =>
       _kindCache.putIfAbsent(s.id, () => SubtitleService.kindOf(s));
 
+  /// SubtitleService.madeForEarlyRecording, worked out once per subtitle.
+  bool _madeForEarly(SubtitleTrackData s) => _earlyCache.putIfAbsent(
+      s.id, () => SubtitleService.madeForEarlyRecording(s));
+
   /// The copy picked in a language: one known to be in time with this
   /// video before any that isn't (shown now, rather than glowing blocks for
   /// minutes; a better one that's timed later takes over) — one whose
   /// timing has held across the video before one heard to fit in one
   /// place only (see TimingRivals) — and among those, by [_subtitleRank].
-  /// Signs-only and ruled-out ones last, timed or not.
+  /// One made for an early or hard-coded recording (see _madeForEarly)
+  /// after every other timed copy: it's usually re-told, not what's said,
+  /// so it's shown only while no other copy is in time (owner, 23 Dec
+  /// 2026). Signs-only and ruled-out ones last, timed or not.
   int _copyRank(SubtitleTrackData s) {
     final rank = _subtitleRank(s);
-    if (rank >= 5) return 20 + rank;
-    if (!_isTimed(s)) return 10 + rank;
-    return (_steady(s.translatedFrom ?? s) ? 0 : 5) + rank;
+    if (rank >= 5) return 40 + rank;
+    if (!_isTimed(s)) return 30 + rank;
+    final source = s.translatedFrom ?? s;
+    return (_madeForEarly(source) ? 10 : 0) +
+        (_steady(source) ? 0 : 5) +
+        rank;
   }
 
   /// Whether [s] is a downloaded copy timed by listening (or kept so from
@@ -1385,8 +1409,11 @@ extension _PlayerSubtitles on _PlayerScreenState {
   /// the web copy that fitted the whole episode was never tried again.
   List<SubtitleTrackData> _betterCopiesToTest(SubtitleTrackData shown) {
     final source = shown.translatedFrom ?? shown;
+    // One made for an early or hard-coded recording: any other copy is
+    // better (see _copyRank).
+    final early = _madeForEarly(source);
     if (source.isEmbedded ||
-        !SubtitleService.fromOtherSource(source, _videoNames)) {
+        (!early && !SubtitleService.fromOtherSource(source, _videoNames))) {
       return const [];
     }
     final video = SubtitleService.sourceOf(_videoNames);
@@ -1400,7 +1427,9 @@ extension _PlayerSubtitles on _PlayerScreenState {
             _kindOf(s) != SubtitleKind.signsOnly &&
             !_isTimed(s) &&
             _getLanguageName(s.lang) == language &&
-            SubtitleService.sourceOf(s.releaseName ?? '') == video)
+            (early
+                ? !_madeForEarly(s)
+                : SubtitleService.sourceOf(s.releaseName ?? '') == video))
           s,
     ].take(_PlayerScreenState._copiesTested).toList();
   }
@@ -1417,7 +1446,12 @@ extension _PlayerSubtitles on _PlayerScreenState {
   List<SubtitleTrackData> _rivalsToTest(SubtitleTrackData shown) {
     if (!_listeningTimed(shown)) return _betterCopiesToTest(shown);
     final held = _steady(shown);
-    if (held && !SubtitleService.fromOtherSource(shown, _videoNames)) {
+    // Made for an early or hard-coded recording: others weighed until one
+    // takes over (see _copyRank), held or not.
+    final early = _madeForEarly(shown);
+    if (held &&
+        !early &&
+        !SubtitleService.fromOtherSource(shown, _videoNames)) {
       return const [];
     }
     final video = SubtitleService.sourceOf(_videoNames);
@@ -1436,7 +1470,10 @@ extension _PlayerSubtitles on _PlayerScreenState {
             _getLanguageName(s.lang) == language &&
             // (Settled already: nothing to weigh.)
             !(_isTimed(s) && _steady(s)) &&
-            (!held || SubtitleService.sourceOf(s.releaseName ?? '') == video))
+            (!held ||
+                (early
+                    ? !_madeForEarly(s)
+                    : SubtitleService.sourceOf(s.releaseName ?? '') == video)))
           s,
     ]..sort((a, b) {
         final byRank = _copyRank(a).compareTo(_copyRank(b));

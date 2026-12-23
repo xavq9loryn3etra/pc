@@ -340,6 +340,9 @@ class _PlayerScreenState extends State<PlayerScreen>
   // What each subtitle is (SubtitleService.kindOf) and whether its release
   // conflicts with the copy playing, worked out once (see _kindOf).
   final Map<String, SubtitleKind> _kindCache = {};
+  // Whether each subtitle was made for an early or hard-coded recording
+  // (see _madeForEarly).
+  final Map<String, bool> _earlyCache = {};
   final Map<String, bool> _conflictCache = {};
   int _subtitleSelectionRequest = 0;
   // Subtitles whose timing listening confirmed (or kept from an earlier

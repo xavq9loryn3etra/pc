@@ -267,7 +267,9 @@ class SubtitleService {
     if (!full &&
         (words.contains('signs') ||
             words.contains('songs') ||
-            words.contains('forced'))) {
+            // Also glued to the group's name: Kraven the Hunter's
+            // "…WEB.h264-ETHELforced", its few lines of Russian.
+            words.any((w) => w.endsWith('forced')))) {
       return SubtitleKind.signsOnly;
     }
     if (words.contains('cc') ||
@@ -324,6 +326,41 @@ class SubtitleService {
     final release = sourceOf(s.releaseName ?? '');
     return video != null && release != null && video != release;
   }
+
+  /// Whether [s] was made for an early or hard-coded recording: subtitles
+  /// burnt into the picture ("HC", "HCSub", "HardSub", "KORSUB") or filmed
+  /// in a cinema (CAM, HDTS, TELESYNC). Such subtitles are usually typed up
+  /// from the burnt-in ones, a translation, rather than what's said:
+  /// Kraven the Hunter's for "…1080p.WEBRip.HC…-xCLuMsYx" had "Mom never
+  /// did anything like this" for "Mom never made us do shit like this".
+  /// Also one made for this very file (in time, but the words still
+  /// re-told): that one was, for the GalaxyRG copy of the same recording.
+  static bool madeForEarlyRecording(SubtitleTrackData s) =>
+      !s.isEmbedded && namesEarlyRecording(s.releaseName ?? '');
+
+  /// Whether the release name [name] is an early or hard-coded recording's
+  /// (see [madeForEarlyRecording]).
+  static bool namesEarlyRecording(String name) {
+    final t = _tokens(name);
+    return t.any(_cinemaSources.contains) ||
+        t.any(_hardCodedWords.contains) ||
+        (t.contains('hard') &&
+            (t.contains('coded') || t.contains('sub') || t.contains('subs')));
+  }
+
+  /// Whether the release name [name] says its subtitles are burnt into the
+  /// picture ("HC", "HCSub", "HardSub", "KORSUB").
+  static bool namesHardCoded(String name) {
+    final t = _tokens(name);
+    return t.any((w) => w != 'tsrip' && _hardCodedWords.contains(w)) ||
+        (t.contains('hard') &&
+            (t.contains('coded') || t.contains('sub') || t.contains('subs')));
+  }
+
+  static const _hardCodedWords = {
+    'hc', 'hcsub', 'hcsubs', 'hardsub', 'hardsubs', 'hardsubbed',
+    'hardcoded', 'korsub', 'korsubs', 'tsrip',
+  };
 
   /// Whether [s] and the video [videoName] are one a TV broadcast and the
   /// other not: cut differently at the ad breaks, so [s] can be off by

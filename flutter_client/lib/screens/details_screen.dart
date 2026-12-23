@@ -579,6 +579,9 @@ class _DetailsScreenState extends State<DetailsScreen> {
   @override
   void dispose() {
     StreamResolver().coolDown(_warmedStreams);
+    // What looking inside a film in cinemas' copies left connected (see
+    // StreamResolver._withoutFakes), unless Play or the head start took it.
+    _movieStreams?.then(StreamResolver().putAway, onError: (Object _) {});
     // Aborts the in-flight TMDB request if the screen is closed before it
     // resolves, instead of letting it finish (and get silently discarded)
     // in the background — saves bandwidth/battery on a quick back-out.
@@ -1009,7 +1012,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
         : null;
     int? e = _selectedEpisode;
 
-    showGlassSheet(
+    final closed = showGlassSheet(
       context,
       builder: (sheetContext) {
         return TorrentQualitySelectorSheet(
@@ -1030,6 +1033,27 @@ class _DetailsScreenState extends State<DetailsScreen> {
         );
       },
     );
+    if (streams != null) unawaited(closed.then((_) => _dropFakes()));
+  }
+
+  /// Copies found at Play to be fakes (see StreamResolver.noteFake) out of
+  /// the movie's list: a film in cinemas left with none is "Still in
+  /// cinemas" again, not a Play button that leads nowhere.
+  void _dropFakes() {
+    final streams = _movieStreams;
+    if (!mounted || streams == null || _details == null) return;
+    final imdbId = _details!.imdbId ?? _details!.id;
+    final kept = streams.then((list) => [
+          for (final s in list)
+            if (!StreamResolver.isWrongCopy(imdbId, s.infoHash)) s,
+        ]);
+    kept.then((list) {
+      if (!mounted || !identical(_movieStreams, streams)) return;
+      setState(() {
+        _movieStreams = kept;
+        if (_details!.isCinemaOnly) _movieCopyFound = list.isNotEmpty;
+      });
+    }, onError: (Object _) {});
   }
 
   Future<void> _openWebPlayer(String provider) async {
@@ -2523,6 +2547,7 @@ class _TorrentQualitySelectorSheetState
         option.streams,
         isCancelled: () => !mounted,
         title: widget.details,
+        imdbId: widget.imdbId,
       );
       final resolvedStream = resolved.stream;
       final result = resolved.result;
@@ -2604,20 +2629,46 @@ class _TorrentQualitySelectorSheetState
     } on ResolveCancelledException {
       // The popup was closed — nothing to report.
     } catch (e) {
+      print('Couldn\'t start ${option.name}: $e');
       if (mounted) {
+        // Fakes found while starting (see StreamResolver.noteFake) leave
+        // the list: a quality left with none goes, and with none at all
+        // the sheet says there's no good copy yet.
+        final all = _streams ?? const <TorrentStream>[];
+        final kept = [
+          for (final s in all)
+            if (!StreamResolver.isWrongCopy(widget.imdbId, s.infoHash)) s,
+        ];
         setState(() {
           _startingOption = null;
           _resolvingMessage = null;
-          // No copy found anyone sharing it in time (no torrent metadata
-          // within 20 s, every copy tried): said plainly, not as the
-          // engine's TimeoutException.
-          _resolveError = e is TimeoutException
-              ? 'Couldn\'t start ${option.name}: too few people are sharing '
-                  'it right now.\nTry another quality, or this one again in '
-                  'a little while.'
-              : 'Couldn\'t start ${option.name}: '
-                  '${e.toString().replaceFirst(RegExp(r'^(Exception|Bad state): '), '')}\n'
-                  'Try another quality.';
+          if (kept.length != all.length) {
+            _streams = kept;
+            _options = StreamResolver.qualityOptions(kept,
+                preferHash: _lastPlayedHash);
+            if (!_options!.any((o) => o.tier == _recommendedTier)) {
+              _recommendedTier = null;
+            }
+          }
+          final options = _options ?? const <QualityOption>[];
+          final stillListed = options.any((o) => o.tier == option.tier);
+          final others = options.any((o) => o.tier != option.tier);
+          if (!stillListed) {
+            // Nothing real left in it: none of its copies is the film.
+            _resolveError = others
+                ? '${option.name} isn\'t available for this film right now.'
+                : null;
+          } else if (e is TimeoutException || e is FakeCopyException) {
+            // No copy found anyone sharing it in time (no torrent metadata
+            // within 20 s, every copy tried): said plainly.
+            _resolveError = 'Couldn\'t start ${option.name}: too few people '
+                'are sharing it right now.\nTry again in a little while'
+                '${others ? ', or another quality' : ''}.';
+          } else {
+            // Never the engine's own words: they mean nothing to a viewer.
+            _resolveError = 'Couldn\'t start ${option.name}.\nTry again'
+                '${others ? ', or another quality' : ''}.';
+          }
         });
       }
     }

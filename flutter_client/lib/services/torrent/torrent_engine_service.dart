@@ -182,6 +182,13 @@ class TorrentEngineService {
   // Torrents whose folder already had files when they were added: a failed
   // start doesn't delete them (see discardFailedStart).
   final Set<String> _hadData = {};
+  // Torrents added only to see what's inside them (see lookInside), by
+  // lowercase info hash: paused once their metadata is in, until a head
+  // start or Play takes one over or it's put away (see putAway).
+  final Set<String> _lookedInside = {};
+  // Of those, the ones put away while still connecting: removed once their
+  // metadata comes (see lookInside).
+  final Set<String> _putAwayEarly = {};
 
   /// Add magnet, wait for metadata, start stream, return local URL
   Future<StreamResult> streamMagnet(
@@ -207,6 +214,92 @@ class TorrentEngineService {
         (key != null && (_hadData.contains(key) || _warmOwners.owns(key)));
     if (hasData) {
       pause(id);
+    } else {
+      cleanup(id);
+    }
+  }
+
+  /// The files inside torrent [infoHash]: only its metadata (a few KB) is
+  /// fetched, none of the video. One this call adds is paused as soon as
+  /// its metadata is in, and stays in the session for a head start or Play
+  /// to take over at once (both [connect] and resume it) until [putAway].
+  /// Throws as [connect] does when its metadata doesn't come.
+  Future<List<FileInfo>> lookInside(
+    String infoHash, {
+    List<String> trackers = const [],
+  }) async {
+    final key = infoHash.toLowerCase();
+    final added = _liveId(key) == null && !_connecting.containsKey(key);
+    if (added) {
+      _lookedInside.add(key);
+      _putAwayEarly.remove(key);
+    }
+    final int id;
+    try {
+      id = await connect(key, trackers: trackers);
+    } catch (_) {
+      _lookedInside.remove(key);
+      _putAwayEarly.remove(key);
+      rethrow;
+    }
+    final files = filesOf(id);
+    if (added && !_streaming.contains(id) && !_warmOwners.owns(key)) {
+      if (_lookedInside.contains(key)) {
+        // Nothing of the video: Play resumes it.
+        try {
+          engine.pauseTorrent(id);
+        } catch (_) {}
+      } else if (_putAwayEarly.remove(key)) {
+        _discard(id);
+      }
+    }
+    return files;
+  }
+
+  /// Ends what [lookInside] added for [infoHashes] and nobody has taken
+  /// over since (a head start, Play): out of the session, its folder too
+  /// when nothing was in it before. Others are left alone.
+  void putAway(Iterable<String> infoHashes) {
+    for (final infoHash in infoHashes) {
+      final key = infoHash.toLowerCase();
+      if (!_lookedInside.remove(key)) continue;
+      if (_connecting.containsKey(key)) {
+        // Removed once its metadata comes (see lookInside).
+        _putAwayEarly.add(key);
+        continue;
+      }
+      final id = _liveId(key);
+      if (id == null || _streaming.contains(id) || _warmOwners.owns(key)) {
+        continue;
+      }
+      _discard(id);
+    }
+  }
+
+  /// Removes torrent [infoHash], found to be a fake (see
+  /// StreamResolver.insideProblem), unless it's playing: with its folder,
+  /// unless that had files before it was added.
+  void discardFake(String infoHash) {
+    final key = infoHash.toLowerCase();
+    _lookedInside.remove(key);
+    if (_connecting.containsKey(key)) {
+      _putAwayEarly.add(key);
+      return;
+    }
+    final id = _liveId(key);
+    if (id == null || _streaming.contains(id)) return;
+    _warmOwners.clear(key);
+    _discard(id);
+  }
+
+  /// Out of the session: with its folder when nothing was downloaded and
+  /// nothing was there before, else keeping its files (see dropLoser).
+  void _discard(int id) {
+    final key = _keyOf(id);
+    final hasData = (engine.torrents[id]?.totalDone ?? 0) > 0 ||
+        (key != null && _hadData.contains(key));
+    if (hasData) {
+      unawaited(dropLoser(id));
     } else {
       cleanup(id);
     }
@@ -329,7 +422,11 @@ class TorrentEngineService {
     // Playing it again: a trim put off when it was last closed no longer
     // applies (a new one is worked out when this player closes).
     final playingKey = _keyOf(id);
-    if (playingKey != null) _pendingTrims.remove(playingKey);
+    if (playingKey != null) {
+      _pendingTrims.remove(playingKey);
+      _lookedInside.remove(playingKey);
+      _putAwayEarly.remove(playingKey);
+    }
     _held.remove(id); // Resumed below.
     _liftCap(); // Playback gets the full speed, whichever head start held it.
     _watchDisk();
@@ -510,7 +607,9 @@ class TorrentEngineService {
   Future<void> warmUp(List<WarmTarget> targets, {double? resumeAt}) async {
     if (targets.isEmpty) return;
     final keys = [for (final t in targets) t.infoHash.toLowerCase()];
-    if (keys.any((k) => _liveId(k) != null)) {
+    // One only looked inside (see lookInside) is no one's yet: the head
+    // start takes it over, its metadata already in.
+    if (keys.any((k) => _liveId(k) != null && !_lookedInside.contains(k))) {
       // Already added. Those a head start holds are shared with this page
       // (so its coolDown doesn't end it for the other); the rest —
       // playing, or downloaded earlier — are never this page's to clean up.
@@ -518,6 +617,8 @@ class TorrentEngineService {
       return;
     }
     _warmOwners.acquire(keys);
+    _lookedInside.removeAll(keys);
+    _putAwayEarly.removeAll(keys);
     _warming.addAll(keys);
     try {
       final winner = Completer<(WarmTarget, int)?>();
@@ -843,6 +944,8 @@ class TorrentEngineService {
     if (key != null) {
       _hadData.remove(key);
       _warmOwners.clear(key);
+      _lookedInside.remove(key);
+      _putAwayEarly.remove(key);
     }
     _idsByHash.removeWhere((_, id) => id == torrentId);
     _streaming.remove(torrentId);
@@ -878,6 +981,7 @@ class TorrentEngineService {
       return;
     }
     _idsByHash.remove(key);
+    _lookedInside.remove(key);
     _warmStreams.remove(id);
     try {
       engine.removeTorrent(id, deleteFiles: false);

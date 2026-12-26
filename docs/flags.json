@@ -8,8 +8,17 @@
   "ios": {
     "min_required_version": "4.3.7"
   },
-  "latest_version": "4.10.7",
+  "latest_version": "4.10.8",
   "release_notes": [
+    {
+      "version": "4.10.8",
+      "notes": [
+        "More subtitles: when a film comes with its own subtitle files, Popcorn now uses them. New films often have subtitles this way first.",
+        "Films no longer play in another language by mistake: copies dubbed in Polish, Czech, Ukrainian and many more languages are now recognised and left out.",
+        "Copies that are really a different film are left out.",
+        "The description now shows for every film and series when you pause."
+      ]
+    },
     {
       "version": "4.10.7",
       "notes": [
@@ -35,12 +44,6 @@
       "version": "4.10.4",
       "notes": [
         "Episodes that come as two parts in one video no longer treat the second part as end credits, and aren't marked as watched halfway through."
-      ]
-    },
-    {
-      "version": "4.10.3",
-      "notes": [
-        "Subtitles stay in time through the whole episode. Before, they could fit one part and drift seconds early or late in the rest."
       ]
     }
   ]

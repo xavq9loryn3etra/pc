@@ -47,6 +47,16 @@ class EpisodeNumbering {
   // Each show's IMDb episodes, in order, looked up once a session.
   final Map<String, Future<List<ImdbEpisode>?>> _shows = {};
 
+  // Each IMDb show's name and first year, from Cinemeta with its episodes.
+  final Map<String, ({String name, int year})> _showNames = {};
+
+  /// IMDb's name and first year for the show [imdbId] (Goosebumps, 2023),
+  /// which its copies are named by; null if unknown.
+  Future<({String name, int year})?> imdbShowInfo(String imdbId) async {
+    await _episodesOf(imdbId);
+    return _showNames[imdbId];
+  }
+
   // The IMDb show found for shows TMDB gives no IMDb id (by TMDB id),
   // looked up once a session; null: none matches.
   final Map<String, Future<String?>> _foundShows = {};
@@ -279,7 +289,15 @@ class EpisodeNumbering {
   Future<List<ImdbEpisode>?> _load(String imdbId) async {
     final response = await _dio
         .get('https://v3-cinemeta.strem.io/meta/series/$imdbId.json');
-    final videos = (response.data['meta'] as Map?)?['videos'] as List?;
+    final meta = response.data['meta'] as Map?;
+    final name = meta?['name'];
+    final year = int.tryParse(RegExp(r'(?:19|20)\d\d')
+            .firstMatch('${meta?['year'] ?? meta?['releaseInfo'] ?? ''}')?[0] ??
+        '');
+    if (name is String && name.isNotEmpty && year != null) {
+      _showNames[imdbId] = (name: name, year: year);
+    }
+    final videos = meta?['videos'] as List?;
     if (videos == null) return null;
     final episodes = <ImdbEpisode>[
       for (final v in videos)

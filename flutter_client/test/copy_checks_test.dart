@@ -144,4 +144,26 @@ void main() {
       expect(StreamResolver.insideProblem(files, 1, show), isNull);
     });
   });
+
+  test("a show TMDB lists on its own: the IMDb show's copies fit it", () {
+    // Goosebumps: The Vanishing (TMDB, 2025) is IMDb's Goosebumps (2023)
+    // season 2.
+    final vanishing = Movie(
+      id: '281666',
+      title: 'Goosebumps: The Vanishing',
+      year: 2025,
+      rating: '7.0',
+      voteCount: 1,
+      description: '',
+      type: 'tv',
+      inCinemas: false,
+    );
+    final files = [
+      file(0, 'Goosebumps.2023.S02E01.1080p.WEBRip.x265-KONTRAST.mkv', 900),
+    ];
+    expect(StreamResolver.insideProblem(files, 0, vanishing), isNotNull);
+    StreamResolver.debugNoteImdbShow(
+        '281666', film('Goosebumps', 2023, type: 'tv'));
+    expect(StreamResolver.insideProblem(files, 0, vanishing), isNull);
+  });
 }

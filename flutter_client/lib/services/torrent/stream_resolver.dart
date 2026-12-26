@@ -122,6 +122,7 @@ class StreamResolver {
         await _find(imdbId, type, season, episode, title), await namesakes);
     print('[timing] found ${found.length} copies in '
         '${stopwatch.elapsedMilliseconds} ms');
+    if (type != 'movie' && title != null) await _noteImdbShow(title);
     final cinemaOnly = title?.isCinemaOnly ?? false;
     await _loadWrongCopies();
     await _loadHardCodedCopies();
@@ -461,10 +462,10 @@ class StreamResolver {
     if (playing == null) return null;
     final path = playing.path.isNotEmpty ? playing.path : playing.name;
     final fits = title.year <= 0 ||
-        (_yearsFit(path, title) &&
-            !(title.type == 'tv' &&
-                namesAnotherShow(path,
-                    showTitle: title.title, startYear: title.year)));
+        _namesOf(title).any((t) =>
+            _yearsFit(path, t) &&
+            !(t.type == 'tv' &&
+                namesAnotherShow(path, showTitle: t.title, startYear: t.year)));
     return fits ? null : 'its video is named for another film ($path)';
   }
 
@@ -819,8 +820,56 @@ class StreamResolver {
   /// 2018)" under 2001's Baki the Grappler — which would play the wrong
   /// show. Names without a year are kept, as are numbers that are part of
   /// the title itself ("Blade Runner 2049").
+  // Shows TMDB lists with no IMDb id, by TMDB id: the IMDb show found
+  // holding their episodes, by its own name and years (see _noteImdbShow).
+  static final Map<String, Movie> _imdbShows = {};
+
+  /// For a show TMDB has no IMDb id for, notes the IMDb show found holding
+  /// its episodes (EpisodeNumbering.imdbShowFor), so copies named for that
+  /// show fit it too: Goosebumps: The Vanishing is TMDB's own show from
+  /// 2025, IMDb's Goosebumps (2023) season 2, and its copies say
+  /// "Goosebumps.2023.S02…". Taken for another show by the year, every
+  /// well-shared copy was left out, and it loaded for ever on the two
+  /// barely shared ones left.
+  static Future<void> _noteImdbShow(Movie title) async {
+    if ((title.imdbId?.startsWith('tt') ?? false) ||
+        _imdbShows.containsKey(title.id)) {
+      return;
+    }
+    try {
+      final numbering = EpisodeNumbering();
+      final id = await numbering.imdbShowFor(title.id);
+      final info = id == null ? null : await numbering.imdbShowInfo(id);
+      if (info == null) return;
+      _imdbShows[title.id] = Movie(
+        id: title.id,
+        title: info.name,
+        year: info.year,
+        rating: '',
+        voteCount: 0,
+        description: '',
+        type: 'tv',
+        inCinemas: false,
+      );
+    } catch (_) {}
+  }
+
+  /// Notes [show] as the IMDb show holding TMDB show [tmdbId]'s episodes.
+  @visibleForTesting
+  static void debugNoteImdbShow(String tmdbId, Movie show) =>
+      _imdbShows[tmdbId] = show;
+
+  /// [title], and the IMDb show holding its episodes if it's one TMDB has
+  /// no IMDb id for (see _noteImdbShow): a copy fitting either fits.
+  static List<Movie> _namesOf(Movie title) =>
+      [title, if (_imdbShows[title.id] case final imdb?) imdb];
+
   static bool _fitsTitle(TorrentStream stream, Movie? title) {
     if (title == null || title.year <= 0) return true;
+    return _namesOf(title).any((t) => _fitsOneTitle(stream, t));
+  }
+
+  static bool _fitsOneTitle(TorrentStream stream, Movie title) {
     if (title.type == 'tv' &&
         namesAnotherShow('${stream.name}\n${stream.title}',
             showTitle: title.title, startYear: title.year)) {

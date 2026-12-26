@@ -13,6 +13,10 @@ will notice. Keep each line short and free of technical words.
 - A new **middle or first** number (4.5.x → 4.6.0) is a big update: everyone
   older sees the full-screen update when they open the app.
 
+## 4.10.7
+
+- Goosebumps: The Vanishing now really plays: it was stuck loading.
+
 ## 4.10.6
 
 - Some series that wouldn't play now do, such as Goosebumps: The Vanishing. Their subtitles and Skip Intro work too.

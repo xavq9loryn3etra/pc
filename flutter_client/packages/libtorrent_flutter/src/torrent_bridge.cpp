@@ -3817,6 +3817,47 @@ TORRENT_API void lt_set_file_priorities(lt_session_t session, lt_torrent_id id,
     } LT_CATCH_VOID
 }
 
+// Piece by piece, not prioritize_files(): that one resets every piece's
+// priority, playback's too (see start_stream_impl).
+TORRENT_API int lt_fetch_file(lt_session_t session, lt_torrent_id id,
+                              int file_index) {
+    if (!session) { set_err("null session"); return -1; }
+    auto* sw = to_sw(session);
+    try {
+        lt::torrent_handle h;
+        {
+            std::lock_guard<std::mutex> lk(sw->mu);
+            auto it = sw->handles.find(id);
+            if (it == sw->handles.end() || !it->second.is_valid()) {
+                set_err("unknown torrent"); return -1;
+            }
+            h = it->second;
+        }
+        auto ti = h.torrent_file();
+        if (!ti) { set_err("no metadata yet"); return -1; }
+        const lt::file_storage& fs = ti->files();
+        if (file_index < 0 || file_index >= fs.num_files()) {
+            set_err("no such file"); return -1;
+        }
+        const lt::file_index_t f{file_index};
+        const int64_t size = fs.file_size(f);
+        const int64_t pl   = fs.piece_length();
+        if (size <= 0 || pl <= 0) { set_err("empty file"); return -1; }
+        const int first = (int)(fs.file_offset(f) / pl);
+        const int last  = (int)((fs.file_offset(f) + size - 1) / pl);
+        bool all = true;
+        for (int p = first; p <= last; ++p) {
+            const lt::piece_index_t pi{p};
+            if (h.have_piece(pi)) continue;
+            all = false;
+            if (h.piece_priority(pi) < lt::download_priority_t(6))
+                h.piece_priority(pi, lt::download_priority_t(6));
+        }
+        set_err("");
+        return all ? 1 : 0;
+    } LT_CATCH(-1)
+}
+
 // ── streaming ───────────────────────────────────────────────────────────────────
 
 // (C++ linkage, like the other *_impl functions: under MSVC's /EHsc an

@@ -173,6 +173,17 @@ TORRENT_API int  lt_get_files(lt_session_t session, lt_torrent_id id,
 TORRENT_API void lt_set_file_priorities(lt_session_t session, lt_torrent_id id,
                                         const int32_t* priorities, int count);
 
+/* Has file file_index of a torrent (a small one beside the video being
+   streamed: a subtitle) downloaded into the save path, whatever is
+   streaming: its pieces are wanted at the priority of playback's read-ahead,
+   without deadlines, so the pieces playback waits on still come first. Asks
+   again each time it's called, and never lowers a piece's priority: call it
+   every second or so until it says 1. (engine v8)
+   Returns 1: all there, on disk; 0: on its way; -1: unknown torrent, no
+   metadata yet, or no such file. */
+TORRENT_API int  lt_fetch_file(lt_session_t session, lt_torrent_id id,
+                               int file_index);
+
 /* streaming */
 TORRENT_API lt_stream_id lt_start_stream(lt_session_t session,
                                          lt_torrent_id torrent_id,

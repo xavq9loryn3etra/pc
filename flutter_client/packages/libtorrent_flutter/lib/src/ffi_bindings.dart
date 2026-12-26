@@ -243,6 +243,9 @@ typedef _SetMeteredN = Void Function(Pointer<LtSessionOpaque>, Int32);
 typedef LtSetMetered = void Function(Pointer<LtSessionOpaque>, int);
 typedef LtSetLowMemory = void Function(Pointer<LtSessionOpaque>, int);
 
+typedef _FetchFileN = Int32 Function(Pointer<LtSessionOpaque>, Int64, Int32);
+typedef LtFetchFile = int Function(Pointer<LtSessionOpaque>, int, int);
+
 // ─── Utility ─────────────────────────────────────────────────────────────────
 typedef _LastErrorN = Pointer<Utf8> Function();
 typedef LtLastError = Pointer<Utf8> Function();
@@ -327,6 +330,8 @@ class TorrentBridgeBindings {
   late final LtSetMetered?             setMetered;
   // Null with a native library older than engine v7 (lt_set_low_memory).
   late final LtSetLowMemory?           setLowMemory;
+  // Null with a native library older than engine v8 (lt_fetch_file).
+  late final LtFetchFile?              fetchFile;
 
   TorrentBridgeBindings(this._lib) {
     releaseAndTrim = _lib.providesSymbol('lt_release_and_trim')
@@ -337,6 +342,9 @@ class TorrentBridgeBindings {
         : null;
     setLowMemory = _lib.providesSymbol('lt_set_low_memory')
         ? _lib.lookup<NativeFunction<_SetMeteredN>>('lt_set_low_memory').asFunction<LtSetLowMemory>()
+        : null;
+    fetchFile = _lib.providesSymbol('lt_fetch_file')
+        ? _lib.lookup<NativeFunction<_FetchFileN>>('lt_fetch_file').asFunction<LtFetchFile>()
         : null;
     createSessionWithState = _lib.providesSymbol('lt_create_session_with_state')
         ? _lib.lookup<NativeFunction<_CreateSessionWithStateN>>('lt_create_session_with_state').asFunction<LtCreateSessionWithState>()

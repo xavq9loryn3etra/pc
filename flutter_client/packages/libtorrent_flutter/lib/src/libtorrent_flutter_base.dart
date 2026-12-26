@@ -553,6 +553,18 @@ class LibtorrentFlutter {
     return true;
   }
 
+  /// Has the small file [fileIndex] of torrent [torrentId] (a subtitle
+  /// beside the video) downloaded into its save path, without disturbing
+  /// what's streaming. Asks again each call: true once it's all on disk,
+  /// false while it's on its way, null when it can't be (unknown torrent or
+  /// file, or a native library that predates the call).
+  bool? fetchFile(int torrentId, int fileIndex) {
+    final fn = _b.fetchFile;
+    if (fn == null) return null;
+    final r = fn(_session, torrentId, fileIndex);
+    return r < 0 ? null : r == 1;
+  }
+
   // ─── Engine Configuration — port of settings/btsets.go + btserver.go ───────
 
   /// Apply TorrServer-style engine configuration.

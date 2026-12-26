@@ -219,9 +219,11 @@ class StreamResolver {
     Future<List<SubtitleTrackData>> fetch() async {
       if (type == 'movie') return SubtitleService().fetchSubtitles(imdbId);
       if (title == null || season == null || episode == null) return const [];
-      final (s, e) = await EpisodeNumbering().toImdb(
+      final at = await EpisodeNumbering().locate(
           imdbId: imdbId, tmdbId: title.id, season: season, episode: episode);
-      return SubtitleService().fetchSubtitles(imdbId, season: s, episode: e);
+      if (!at.imdbId.startsWith('tt')) return const [];
+      return SubtitleService().fetchSubtitles(at.imdbId,
+          season: at.season, episode: at.episode);
     }
 
     try {
@@ -308,10 +310,13 @@ class StreamResolver {
   Future<List<TorrentStream>> _find(String imdbId, String type, int? season,
       int? episode, Movie? title) async {
     // The finders go by IMDb's numbering, which for some shows (long
-    // anime: One Piece) isn't TMDB's, shown in the app.
+    // anime: One Piece) isn't TMDB's, shown in the app; and by IMDb's id,
+    // looked for by name when TMDB has none (Goosebumps: The Vanishing is
+    // IMDb's Goosebumps season 2: see EpisodeNumbering.imdbShowFor).
     if (type != 'movie' && title != null && season != null && episode != null) {
-      (season, episode) = await EpisodeNumbering().toImdb(
+      final at = await EpisodeNumbering().locate(
           imdbId: imdbId, tmdbId: title.id, season: season, episode: episode);
+      (imdbId, season, episode) = (at.imdbId, at.season, at.episode);
     }
     final key = type == 'movie'
         ? 'movie:$imdbId'

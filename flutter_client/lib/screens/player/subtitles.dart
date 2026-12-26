@@ -465,7 +465,7 @@ extension _PlayerSubtitles on _PlayerScreenState {
   }
 
   Future<void> _loadSubtitles() async {
-    final imdbId = widget.details.imdbId ?? widget.movie.imdbId;
+    final imdbId = await _imdbShow();
     if (imdbId == null || imdbId.isEmpty) {
       print('Subtitle load skipped: No IMDB ID available.');
       return;
@@ -552,6 +552,18 @@ extension _PlayerSubtitles on _PlayerScreenState {
   /// 408 is IMDb's season 13 episode 27). Asked by TMDB's numbers, it found
   /// nothing or another episode's: no subtitles, so no Sinhala either.
   /// Null without a season and episode.
+  /// The title's IMDb id, which the subtitle finder goes by: for a show
+  /// TMDB has none for, the IMDb show found holding its episodes
+  /// (Goosebumps: The Vanishing is IMDb's Goosebumps season 2: see
+  /// EpisodeNumbering.imdbShowFor). Null when there's none.
+  Future<String?> _imdbShow() async {
+    final own = widget.details.imdbId ?? widget.movie.imdbId;
+    if ((own != null && own.isNotEmpty) || widget.movie.type != 'tv') {
+      return own;
+    }
+    return EpisodeNumbering().imdbShowFor(widget.details.id);
+  }
+
   Future<(int, int)?> _imdbEpisode(String imdbId) async {
     final season = _currentSeason;
     final episode = _currentEpisode;
@@ -574,9 +586,10 @@ extension _PlayerSubtitles on _PlayerScreenState {
   /// (the engine's serve_range).
   Future<void> _fingerprintSubtitles() async {
     final url = _streamUrl;
-    final imdbId = widget.details.imdbId ?? widget.movie.imdbId;
-    if (url.isEmpty || imdbId == null || _fingerprinted == url) return;
+    if (url.isEmpty || _fingerprinted == url) return;
     _fingerprinted = url;
+    final imdbId = await _imdbShow();
+    if (imdbId == null || !mounted || _streamUrl != url) return;
     final fingerprint = await SubtitleService().videoFingerprint(url);
     if (!mounted || _streamUrl != url) return;
     if (fingerprint == null) {

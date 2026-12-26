@@ -38,12 +38,25 @@ extension _PlayerSkipIntro on _PlayerScreenState {
   Future<void> _loadApiSkipSegments() async {
     final season = _currentSeason;
     final episode = _currentEpisode;
+    String? imdbId = widget.details.imdbId ?? widget.movie.imdbId;
+    var (lookSeason, lookEpisode) = (season, episode);
+    // A show TMDB has no IMDb id for: the IMDb show found holding its
+    // episodes, in its numbering (Goosebumps: The Vanishing is IMDb's
+    // Goosebumps season 2: see EpisodeNumbering.imdbShowFor).
+    if (imdbId == null && season != null && episode != null) {
+      final at = await EpisodeNumbering().locate(
+          tmdbId: widget.details.id, season: season, episode: episode);
+      if (at.imdbId.startsWith('tt')) {
+        (imdbId, lookSeason, lookEpisode) =
+            (at.imdbId, at.season, at.episode);
+      }
+    }
     final segments = await SkipSegmentsService().fetchApiSegments(
       tmdbId: widget.details.id,
-      imdbId: widget.details.imdbId ?? widget.movie.imdbId,
+      imdbId: imdbId,
       type: widget.details.type,
-      season: season,
-      episode: episode,
+      season: lookSeason,
+      episode: lookEpisode,
     );
     if (!mounted || season != _currentSeason || episode != _currentEpisode) {
       return;

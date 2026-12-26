@@ -11,6 +11,7 @@ void main() {
         season: i < 3 ? 1 : 2,
         episode: i < 3 ? i + 1 : i - 2,
         aired: day('2020-01-01').add(Duration(days: 7 * i)),
+        name: null,
       ),
   ];
 
@@ -63,5 +64,91 @@ void main() {
           season: 5, episode: 1, position: 40, aired: day('2024-06-01')),
       isNull,
     );
+  });
+
+  group('a show TMDB lists on its own, IMDb as a season', () {
+    // Goosebumps (2023) on IMDb: season 1 weekly from October 2023,
+    // season 2 (TMDB's own show "Goosebumps: The Vanishing") all on
+    // 10 January 2025.
+    const vanishing = [
+      'Stay Out of the Basement (1)',
+      'Stay Out of the Basement (2)',
+      'The Haunted Car',
+      'Monster Blood',
+      'The Boy Who Cried Monster',
+      'The Girl Next Door',
+      'Welcome to Camp Nightmare',
+      'Invasion of the Body Squeezers',
+    ];
+    final goosebumps = <ImdbEpisode>[
+      for (var i = 0; i < 10; i++)
+        (
+          season: 1,
+          episode: i + 1,
+          aired: day('2023-10-13').add(Duration(days: 7 * i)),
+          name: 'Season one episode ${i + 1}',
+        ),
+      for (var i = 0; i < 8; i++)
+        (
+          season: 2,
+          episode: i + 1,
+          aired: day('2025-01-10T11:00:00Z'),
+          name: vanishing[i],
+        ),
+    ];
+    final tmdb = <TitledEpisode>[
+      for (final n in vanishing) (name: n, aired: day('2025-01-10')),
+    ];
+
+    test('its episodes found by title and day', () {
+      expect(EpisodeNumbering.matchingEpisodes(tmdb, goosebumps), 8);
+    });
+
+    test('each episode its own, though all aired one day', () {
+      for (var i = 0; i < 8; i++) {
+        expect(
+          EpisodeNumbering.matchEpisode(goosebumps,
+              season: 1,
+              episode: i + 1,
+              position: i,
+              aired: day('2025-01-10'),
+              name: vanishing[i]),
+          (2, i + 1),
+        );
+      }
+    });
+
+    test('the same titles another year: not this show', () {
+      final otherYear = <TitledEpisode>[
+        for (final n in vanishing) (name: n, aired: day('1996-03-01')),
+      ];
+      expect(EpisodeNumbering.matchingEpisodes(otherYear, goosebumps), 0);
+    });
+
+    test('one title in common is not enough', () {
+      final other = <TitledEpisode>[
+        (name: 'Monster Blood', aired: day('2025-01-10')),
+        for (var i = 0; i < 7; i++)
+          (name: 'Something else $i', aired: day('2025-01-10')),
+      ];
+      expect(EpisodeNumbering.matchingEpisodes(other, goosebumps), 0);
+    });
+
+    test('"Episode 1" titles never match', () {
+      final plain = <ImdbEpisode>[
+        for (var i = 0; i < 4; i++)
+          (
+            season: 1,
+            episode: i + 1,
+            aired: day('2025-01-10'),
+            name: 'Episode ${i + 1}',
+          ),
+      ];
+      final tmdbPlain = <TitledEpisode>[
+        for (var i = 0; i < 4; i++)
+          (name: 'Episode ${i + 1}', aired: day('2025-01-10')),
+      ];
+      expect(EpisodeNumbering.matchingEpisodes(tmdbPlain, plain), 0);
+    });
   });
 }

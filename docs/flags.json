@@ -8,8 +8,14 @@
   "ios": {
     "min_required_version": "4.3.7"
   },
-  "latest_version": "4.10.6",
+  "latest_version": "4.10.7",
   "release_notes": [
+    {
+      "version": "4.10.7",
+      "notes": [
+        "Goosebumps: The Vanishing now really plays: it was stuck loading."
+      ]
+    },
     {
       "version": "4.10.6",
       "notes": [
@@ -35,13 +41,6 @@
       "version": "4.10.3",
       "notes": [
         "Subtitles stay in time through the whole episode. Before, they could fit one part and drift seconds early or late in the rest."
-      ]
-    },
-    {
-      "version": "4.10.2",
-      "notes": [
-        "Subtitles line up with what's said sooner and more reliably.",
-        "Opening a movie or show is smoother: its page no longer jerks just as it finishes sliding in."
       ]
     }
   ]

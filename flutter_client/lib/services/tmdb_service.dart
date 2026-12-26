@@ -1229,6 +1229,48 @@ class TMDBService {
     }
   }
 
+  // Each film's other titles, by TMDB id (see [otherTitlesOf]).
+  final Map<String, List<String>> _otherTitles = {};
+
+  /// The titles the film [movie] goes by besides [Movie.title]: its own
+  /// language's, each country's, and what else it's known as — what its
+  /// copies may be named. Null when TMDB doesn't answer (or for a series).
+  Future<List<String>?> otherTitlesOf(Movie movie) async {
+    if (movie.type != 'movie') return null;
+    final cached = _otherTitles[movie.id];
+    if (cached != null) return cached;
+    try {
+      final response = await _dio.get(
+        '$_baseUrl/movie/${movie.id}',
+        queryParameters: {
+          'api_key': _apiKey,
+          'append_to_response': 'alternative_titles,translations',
+        },
+      );
+      return _otherTitles[movie.id] = otherTitlesIn(response.data as Map);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// The titles in a TMDB film's details [m], with its alternative titles
+  /// and translations.
+  @visibleForTesting
+  static List<String> otherTitlesIn(Map m) {
+    final alternative = (m['alternative_titles'] as Map?)?['titles'];
+    final translations = (m['translations'] as Map?)?['translations'];
+    return {
+      m['title'],
+      m['original_title'],
+      if (alternative is List)
+        for (final t in alternative)
+          if (t is Map) t['title'],
+      if (translations is List)
+        for (final t in translations)
+          if (t is Map) (t['data'] as Map?)?['title'],
+    }.whereType<String>().where((t) => t.trim().isNotEmpty).toList();
+  }
+
   /// IMDb ratings from Cinemeta (Stremio's own catalogue, free and
   /// keyless), by IMDb id: kept for the session.
   static final Map<String, String?> _imdbRatings = {};

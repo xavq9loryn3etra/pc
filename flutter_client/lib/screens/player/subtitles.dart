@@ -312,6 +312,12 @@ extension _PlayerSubtitles on _PlayerScreenState {
     _driftPaths.clear();
     _driftPoints.clear();
     _slicePlans.clear();
+    for (final path in _copySubtitlePaths) {
+      File(path).delete().ignore();
+      _subtitleTexts.remove(path);
+    }
+    _copySubtitlePaths.clear();
+    _copySubtitlesFor = null;
   }
 
   /// Everything learnt about subtitles' timing: it was for one file (another
@@ -369,9 +375,15 @@ extension _PlayerSubtitles on _PlayerScreenState {
     _forgetSubtitleTiming();
     // Made for the old file isn't made for this one (its fingerprint is
     // looked up again once it plays).
+    // (The old copy's own subtitle files went with it.)
+    if (_selectedSubtitle case final s? when _cameWithCopy(s)) {
+      _selectedSubtitle = null;
+    }
     _externalSubtitles = [
       for (final s in _externalSubtitles)
-        if (s.matchesFile)
+        if (_cameWithCopy(s))
+          ...const <SubtitleTrackData>[]
+        else if (s.matchesFile)
           SubtitleTrackData(
             id: s.id,
             url: s.url,
@@ -528,7 +540,7 @@ extension _PlayerSubtitles on _PlayerScreenState {
       // _fingerprintSubtitles) kept, first: this list knows nothing of it.
       final exact = [
         for (final s in _externalSubtitles)
-          if (s.matchesFile) s,
+          if (s.matchesFile || _cameWithCopy(s)) s,
       ];
       final exactIds = {for (final s in exact) s.id};
       _externalSubtitles = [
@@ -538,6 +550,9 @@ extension _PlayerSubtitles on _PlayerScreenState {
       ];
       _updateState(() => _isLoadingSubtitles = false);
       await _rebuildAvailableSubtitles();
+      // (After a switch of copy, its video may have started before the
+      // player knew it by name.)
+      if (mounted && !_isMediaOpening) unawaited(_loadCopySubtitles());
     } catch (e) {
       print('Error loading subtitles: $e');
       if (mounted) {
@@ -632,6 +647,138 @@ extension _PlayerSubtitles on _PlayerScreenState {
     // Picked again: one made for this file now comes first in its
     // language, and is switched to.
     await _rebuildAvailableSubtitles();
+  }
+
+  static const _copySubtitlePrefix = 'withcopy_';
+
+  /// Whether [s] is one of the copy's own subtitle files (see
+  /// _loadCopySubtitles).
+  bool _cameWithCopy(SubtitleTrackData s) =>
+      s.id.startsWith(_copySubtitlePrefix);
+
+  /// The subtitle files the copy carries beside its video (CopySubtitles),
+  /// added to the list ahead of the online library's: it may have none for
+  /// a new film (The Man with the Bag, Dec 2026: its YTS copy had 36 files,
+  /// unseen). Timed like downloaded ones, by listening, before they're
+  /// shown. Fetched once the video plays, behind it (the engine's
+  /// lt_fetch_file): the viewer's language, English and Sinhala first, the
+  /// rest a few at a time.
+  Future<void> _loadCopySubtitles() async {
+    final url = _streamUrl;
+    if (url.isEmpty || _copySubtitlesFor == url || SubtitleTest.bad) return;
+    _copySubtitlesFor = url;
+    bool gone() => !mounted || _closing || _streamUrl != url;
+    try {
+      final stream = _currentStream;
+      final torrentId = _torrentId;
+      final engine = TorrentEngineService.instance;
+      final files = engine.filesOf(torrentId);
+      final video = stream.fileIdx ?? CopySubtitles.videoIn(files);
+      if (video == null) return;
+      final waiting = CopySubtitles.of(files, video);
+      if (waiting.isEmpty) return;
+      print('[subtitles] ${waiting.length} files come with this copy');
+      final prefs = await SharedPreferences.getInstance();
+      final usual = _getLanguageName(
+          prefs.getString(_PlayerScreenState._subtitleLangPrefKey) ?? 'eng');
+      int order(CopySubtitle s) {
+        final name = s.lang == null ? 'English' : _getLanguageName(s.lang!);
+        if (name == usual) return 0;
+        return name == 'English' || name == 'Sinhala' ? 1 : 2;
+      }
+
+      final hash = stream.infoHash.toLowerCase();
+      final folder = await TorrentPaths.savePathFor(hash);
+      final temp = await getTemporaryDirectory();
+      final sep = Platform.pathSeparator;
+      var queue = [
+        for (var o = 0; o <= 2; o++) ...waiting.where((s) => order(s) == o),
+      ];
+      // About five minutes at most: a copy nobody shares those pieces of.
+      for (var round = 0; round < 300 && queue.isNotEmpty; round++) {
+        if (round > 0) await Future.delayed(const Duration(seconds: 1));
+        if (gone()) return;
+        // Four a second: each asks the engine, on the thread that draws.
+        final now = queue.take(4).toList();
+        final again = <CopySubtitle>[];
+        final found = <SubtitleTrackData>[];
+        for (final s in now) {
+          final there = engine.fetchFile(torrentId, s.file.index);
+          if (there == null) continue; // It can't be had.
+          final track = there
+              ? await _readCopySubtitle(s, stream, folder, temp.path + sep)
+              : null;
+          if (gone()) return;
+          if (track == null) {
+            again.add(s);
+          } else if (track.url.isNotEmpty) {
+            found.add(track);
+          }
+        }
+        // The likely wanted ones looked at again next time, the rest in turn.
+        final soon = again.where((s) => order(s) < 2).take(2).toList();
+        queue = [
+          ...soon,
+          ...queue.skip(now.length),
+          ...again.where((s) => !soon.contains(s)),
+        ];
+        if (found.isEmpty) continue;
+        print('[subtitles] with the copy: '
+            '${found.map((s) => s.lang).join(', ')}');
+        final ids = {for (final s in found) s.id};
+        final others = [
+          for (final s in _externalSubtitles)
+            if (!ids.contains(s.id)) s,
+        ];
+        bool first(SubtitleTrackData s) => s.matchesFile || _cameWithCopy(s);
+        _externalSubtitles = [
+          ...others.where(first),
+          ...found,
+          ...others.where((s) => !first(s)),
+        ];
+        await _rebuildAvailableSubtitles();
+      }
+    } catch (e) {
+      print('[subtitles] with the copy: $e');
+    }
+  }
+
+  /// The copy's subtitle file [s], from the torrent's [folder], as a track:
+  /// its text written to a file of its own in [temp] (always UTF-8). Null
+  /// when it isn't all on disk yet; with no url when it's no use (in a
+  /// language that can't be told, or characters that can't be read).
+  Future<SubtitleTrackData?> _readCopySubtitle(CopySubtitle s,
+      TorrentStream stream, String folder, String temp) async {
+    final hash = stream.infoHash.toLowerCase();
+    final id = '$_copySubtitlePrefix${hash.substring(0, 12)}_${s.file.index}';
+    final file = File('$folder/${s.file.path}');
+    if (!await file.exists()) return null;
+    final bytes = await file.readAsBytes();
+    // (A stretch still to be written reads as zeros.)
+    if (bytes.length < s.file.size) return null;
+    final text = CopySubtitles.textOf(bytes, s.lang);
+    if (text == null && bytes.contains(0)) return null;
+    final lang = s.lang ??
+        (text != null && CopySubtitles.readsAsEnglish(text) ? 'eng' : null);
+    if (text == null || lang == null) {
+      return SubtitleTrackData(id: id, url: '', lang: lang ?? '');
+    }
+    final type = s.file.name.split('.').last.toLowerCase();
+    final path = '${temp}popcorn_$id.$type';
+    await File(path).writeAsString(text);
+    if (mounted) {
+      _copySubtitlePaths.add(path);
+    } else {
+      File(path).delete().ignore();
+    }
+    return SubtitleTrackData(
+      id: id,
+      url: path,
+      lang: lang,
+      label: s.sdh ? 'SDH' : null,
+      // Made for this release, whatever the file's called.
+      releaseName: stream.name,
+    );
   }
 
   /// The timings confirmed for copies of this video before (see

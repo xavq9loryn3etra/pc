@@ -14,6 +14,7 @@ import 'built_in_subtitles.dart';
 import 'free_space.dart';
 import 'torrent_download_registry.dart';
 import 'torrent_engine_service.dart';
+import 'title_match.dart';
 import 'torrent_index_service.dart';
 import 'tracker_scrape.dart';
 
@@ -111,6 +112,12 @@ class StreamResolver {
     final namesakes = type == 'movie' && title != null
         ? _namesakeCopies(title)
         : Future.value(const <TorrentStream>[]);
+    // And what else the film is called (see namesTitle).
+    final otherTitles = type == 'movie' && title != null
+        ? TMDBService()
+            .otherTitlesOf(title)
+            .timeout(const Duration(seconds: 6), onTimeout: () => null)
+        : Future.value(null);
     // And, with subtitles on, the title's downloadable ones: a copy one was
     // made for goes first (see BuiltInSubtitles.rank).
     await BuiltInSubtitles.init();
@@ -124,6 +131,7 @@ class StreamResolver {
         '${stopwatch.elapsedMilliseconds} ms');
     if (type != 'movie' && title != null) await _noteImdbShow(title);
     final cinemaOnly = title?.isCinemaOnly ?? false;
+    final names = await otherTitles;
     await _loadWrongCopies();
     await _loadHardCodedCopies();
     var streams = found
@@ -137,6 +145,7 @@ class StreamResolver {
             !_isExtra(s, title) &&
             !(type != 'movie' && (season ?? 1) > 0 && _isSpecial(s, title)) &&
             _fitsTitle(s, title) &&
+            namesTitle(s, title, names) &&
             // Never a fan edit, not even when there's nothing else.
             !_isCustomEdit(s, title) &&
             !saysAnotherFilm(s, title) &&
@@ -864,6 +873,29 @@ class StreamResolver {
   static List<Movie> _namesOf(Movie title) =>
       [title, if (_imdbShows[title.id] case final imdb?) imdb];
 
+  /// Whether [stream]'s name has [title]'s in it, or one of the
+  /// [otherTitles] it goes by (TMDBService.otherTitlesOf) — a film's; the
+  /// file's own name counts too, for one inside a collection. The finders
+  /// file other films under a title now and then, with nothing in the name
+  /// to say so but the name itself (owner, 27 Dec 2026). Not judged when
+  /// its other titles couldn't be looked up (null): a genuine copy named in
+  /// another language would be lost.
+  @visibleForTesting
+  static bool namesTitle(
+      TorrentStream stream, Movie? title, List<String>? otherTitles) {
+    if (title == null || otherTitles == null) return true;
+    final lines = stream.title.split('\n');
+    final stats = lines.indexWhere((l) => l.contains('👤') || l.contains('💾'));
+    final names = [
+      stream.name,
+      ...stats < 0 ? lines : lines.sublist(0, stats),
+    ];
+    final fits = names.any(
+        (n) => TitleMatch.matches(n, [title.title, ...otherTitles], title.year));
+    if (!fits) print('Left out, named for another film: ${stream.name}');
+    return fits;
+  }
+
   static bool _fitsTitle(TorrentStream stream, Movie? title) {
     if (title == null || title.year <= 0) return true;
     return _namesOf(title).any((t) => _fitsOneTitle(stream, t));
@@ -1026,13 +1058,28 @@ class StreamResolver {
         sizePenalty;
   }
 
-  /// Flags that say which language the audio is in, by TMDB code. Not
+  /// Flags that say which language the audio is in, by TMDB code: every
+  /// one Torrentio uses, and other countries' (owner, 27 Dec 2026: a Polish
+  /// or Czech flag said nothing before, and the dub played as English). Not
   /// India's or China's: those stand for several (Torrentio marks Hindi,
-  /// Tamil and Telugu all with India's — see [_maybeByFlag]).
+  /// Tamil and Telugu all with India's — see [_maybeByFlag]). A flag in
+  /// neither list is some language, not English (see [languageRank]).
   static const _flagLanguages = {
-    '🇬🇧': 'en', '🇺🇸': 'en', '🇩🇪': 'de', '🇫🇷': 'fr', '🇪🇸': 'es',
-    '🇲🇽': 'es', '🇮🇹': 'it', '🇵🇹': 'pt', '🇧🇷': 'pt', '🇷🇺': 'ru',
-    '🇯🇵': 'ja', '🇰🇷': 'ko', '🇱🇰': 'si',
+    '🇬🇧': 'en', '🇺🇸': 'en', '🇦🇺': 'en', '🇳🇿': 'en', '🇮🇪': 'en',
+    '🇩🇪': 'de', '🇦🇹': 'de', '🇫🇷': 'fr', '🇪🇸': 'es', '🇲🇽': 'es',
+    '🇦🇷': 'es', '🇨🇴': 'es', '🇨🇱': 'es', '🇵🇪': 'es', '🇻🇪': 'es',
+    '🇮🇹': 'it', '🇵🇹': 'pt', '🇧🇷': 'pt', '🇷🇺': 'ru', '🇯🇵': 'ja',
+    '🇰🇷': 'ko', '🇱🇰': 'si', '🇳🇱': 'nl', '🇵🇱': 'pl', '🇱🇹': 'lt',
+    '🇱🇻': 'lv', '🇪🇪': 'et', '🇨🇿': 'cs', '🇸🇰': 'sk', '🇸🇮': 'sl',
+    '🇭🇺': 'hu', '🇷🇴': 'ro', '🇲🇩': 'ro', '🇧🇬': 'bg', '🇷🇸': 'sr',
+    '🇭🇷': 'hr', '🇧🇦': 'bs', '🇲🇰': 'mk', '🇦🇱': 'sq', '🇺🇦': 'uk',
+    '🇬🇷': 'el', '🇨🇾': 'el', '🇩🇰': 'da', '🇫🇮': 'fi', '🇸🇪': 'sv',
+    '🇳🇴': 'no', '🇮🇸': 'is', '🇹🇷': 'tr', '🇸🇦': 'ar', '🇪🇬': 'ar',
+    '🇦🇪': 'ar', '🇮🇶': 'ar', '🇸🇾': 'ar', '🇱🇧': 'ar', '🇮🇷': 'fa',
+    '🇮🇱': 'he', '🇻🇳': 'vi', '🇮🇩': 'id', '🇲🇾': 'ms', '🇹🇭': 'th',
+    '🇵🇭': 'tl', '🇧🇩': 'bn', '🇵🇰': 'ur', '🇳🇵': 'ne', '🇲🇲': 'my',
+    '🇰🇭': 'km', '🇱🇦': 'lo', '🇲🇳': 'mn', '🇬🇪': 'ka', '🇦🇲': 'hy',
+    '🇦🇿': 'az', '🇰🇿': 'kk', '🇺🇿': 'uz',
   };
 
   /// Flags that stand for one of several languages.
@@ -1041,6 +1088,15 @@ class StreamResolver {
     '🇨🇳': {'zh', 'cn'},
     '🇹🇼': {'zh', 'cn'},
     '🇭🇰': {'zh', 'cn'},
+    '🇨🇦': {'en', 'fr'},
+    '🇧🇪': {'nl', 'fr'},
+    '🇨🇭': {'de', 'fr', 'it'},
+  };
+
+  // Every language some flag above stands for.
+  static final Set<String> _flagged = {
+    ..._flagLanguages.values,
+    for (final some in _maybeByFlag.values) ...some,
   };
 
   /// Words in release names that say which language the audio is in, by
@@ -1048,6 +1104,8 @@ class StreamResolver {
   /// "MAL") in capitals, or any case inside brackets ("[ Hin Mal ]").
   /// With the misspellings release names use: Trance's best-shared
   /// Malayalam copy says "[ Hin Tel Malyalam ]", and was never offered.
+  /// And the words dubbed copies use (owner, 27 Dec 2026): Polish "Lektor",
+  /// "PLDUB", "Dubbing"; Brazilian "Dublado"; "Ukr Dub".
   static const _audioNames = <(String, String, String?)>[
     ('en', 'English', 'ENG'),
     ('hi', 'Hindi', 'HIN'),
@@ -1062,7 +1120,9 @@ class StreamResolver {
     ('fr', 'French|TrueFrench|VFF|VFQ|VF2', 'FRE'),
     ('es', 'Spanish|Castellano|Latino', 'SPA|ESP'),
     ('it', 'Italian', 'ITA'),
-    ('pt', 'Portuguese', 'POR'),
+    ('pt', 'Portuguese|Dublado', 'POR'),
+    ('pl', 'Lektor|PL[ -]?DUB(?:BED|BING)?|Dubbing', null),
+    ('uk', 'Ukr(?:ainian)?[ -]?Dub(?:bed)?', null),
     ('ru', 'Russian', 'RUS'),
     ('ja', 'Japanese', 'JPN|JAP'),
     ('ko', 'Korean', 'KOR'),
@@ -1142,13 +1202,16 @@ class StreamResolver {
   ///  0 — that language only — or, saying nothing, the title's own
   ///  1 — that language among others, the player picking it (see
   ///      PlayerScreen's 'alang'); or India's flag alone, wanting Hindi,
-  ///      Tamil or Telugu, which it stands for
+  ///      Tamil or Telugu, which it stands for; or a flag the app doesn't
+  ///      know, wanting a language no known flag stands for
   ///  2 — not that language, or not one the player can pick: several
   ///      soundtracks in an AVI file. Never offered (see
   ///      [getAvailableStreams])
   static int languageRank(TorrentStream stream) {
-    final wanted = stream.wantedAudio?.language ?? 'en';
-    final own = stream.wantedAudio?.titleLanguage ?? 'en';
+    // (TMDB's two codes for Norwegian are one language.)
+    String one(String code) => code == 'nb' ? 'no' : code;
+    final wanted = one(stream.wantedAudio?.language ?? 'en');
+    final own = one(stream.wantedAudio?.titleLanguage ?? 'en');
     final flags = flagsOf(stream);
     // The languages it says it's in, by its flags and its name.
     final heard = {
@@ -1163,17 +1226,24 @@ class StreamResolver {
         if (_maybeByFlag[f] case final some? when !heard.any(some.contains))
           ...some,
     };
+    // A flag that's in neither list: some other language, never English.
+    final unknown = flags.any((f) =>
+        !_flagLanguages.containsKey(f) && !_maybeByFlag.containsKey(f));
+    if (unknown && wanted != 'en' && !_flagged.contains(wanted)) {
+      maybe.add(wanted);
+    }
     final multi = _multiAudioPattern.hasMatch(stream.languages) ||
         _multiInName.hasMatch(stream.name);
     // Several soundtracks in an AVI file: the player can't tell which is
     // which (The Mentalist's Russian "rus + eng" DVD rip played Russian).
-    final several = multi || heard.length + (maybe.isEmpty ? 0 : 1) > 1;
+    final several = multi ||
+        heard.length + (maybe.isEmpty && !unknown ? 0 : 1) > 1;
     final pickable = !(several && isAvi(stream));
 
     // Says nothing: in the title's own language — or, marked as having
     // several soundtracks, it among them. Never another: Aavesham's
     // unmarked Malayalam copies played when English was picked.
-    if (heard.isEmpty && maybe.isEmpty) {
+    if (heard.isEmpty && maybe.isEmpty && !unknown) {
       if (wanted != own) return 2;
       if (!multi) return 0;
       return pickable ? 1 : 2;

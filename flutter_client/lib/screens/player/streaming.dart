@@ -458,6 +458,7 @@ extension _PlayerStreaming on _PlayerScreenState {
             _streamId, TorrentEngineService.defaultStreamCacheBytes);
       }
       _fingerprintSubtitles();
+      unawaited(_loadCopySubtitles());
       // Loaded: now the controls can start counting down to hide.
       _resetControlsTimer();
       // Where it really carries on from: a resume lands on the keyframe

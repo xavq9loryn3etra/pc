@@ -222,7 +222,11 @@ extension _PlayerOverlays on _PlayerScreenState {
                   Text(
                     (_playingEpisode?.overview ?? '').isNotEmpty
                         ? _playingEpisode!.overview
-                        : widget.movie.description,
+                        // The title's as just loaded: one saved in My List
+                        // has none on a device it was synced to.
+                        : widget.details.description.isNotEmpty
+                            ? widget.details.description
+                            : widget.movie.description,
                     maxLines: wide ? 4 : 3,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(

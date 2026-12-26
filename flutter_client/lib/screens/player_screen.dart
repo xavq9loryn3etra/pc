@@ -22,10 +22,12 @@ import 'package:sensors_plus/sensors_plus.dart';
 import '../services/audio_language_service.dart';
 import '../services/torrent/last_played_torrents.dart';
 import '../services/torrent/built_in_subtitles.dart';
+import '../services/torrent/copy_subtitles.dart';
 import '../services/background_download_service.dart';
 import '../services/new_episode_watch.dart';
 import '../services/saved_movies_service.dart';
 import '../services/torrent/torrent_index_service.dart';
+import '../services/torrent/torrent_paths.dart';
 import '../services/torrent/torrent_engine_service.dart';
 import '../services/torrent/free_space.dart';
 import '../services/torrent/stream_resolver.dart';
@@ -742,6 +744,10 @@ class _PlayerScreenState extends State<PlayerScreen>
   // The stream fingerprinted for subtitles already (see
   // _fingerprintSubtitles): once per video.
   String? _fingerprinted;
+  // The stream whose copy's own subtitle files have been asked for (see
+  // _loadCopySubtitles), and the ones written here from them.
+  String? _copySubtitlesFor;
+  final Set<String> _copySubtitlePaths = {};
 
   // ─── Sinhala subtitles, made from English ones (SubtitleTranslator) ───
 

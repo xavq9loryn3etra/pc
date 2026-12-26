@@ -910,6 +910,17 @@ class TorrentEngineService {
     }
   }
 
+  /// Has the small file [fileIndex] of torrent [id] (a subtitle beside the
+  /// video) downloaded, behind what's playing; asked again until it's true:
+  /// all on disk. Null when it can't be had.
+  bool? fetchFile(int id, int fileIndex) {
+    try {
+      return engine.fetchFile(id, fileIndex);
+    } catch (_) {
+      return null;
+    }
+  }
+
   // Bonus clips in a release, not the feature.
   static final _bonusPattern = RegExp(
       r'(?<![A-Za-z])(samples?|trailers?|extras|featurettes?|'

@@ -76,6 +76,41 @@ void main() {
     });
   });
 
+  group('dubbed copies of a title made in English (owner, 27 Dec 2026)', () {
+    test("any country's flag is its language", () {
+      for (final flag in ['🇵🇱', '🇨🇿', '🇭🇺', '🇹🇷', '🇺🇦', '🇳🇱', '🇹🇭', '🇸🇦']) {
+        expect(rank(copy('Movie 2026 1080p WEB-DL', flag), 'en'), 2, reason: flag);
+        expect(rank(copy('Movie 2026 1080p WEB-DL', 'Multi Audio / $flag'), 'en'), 2, reason: flag);
+        expect(rank(copy('Movie 2026 1080p WEB-DL', '🇬🇧 / $flag'), 'en'), 1, reason: flag);
+      }
+    });
+    test("one the app doesn't know isn't English", () {
+      expect(rank(copy('Movie 2026 1080p WEB-DL', '🇿🇼'), 'en'), 2);
+      expect(rank(copy('Movie 2026 1080p WEB-DL', '🇬🇧 / 🇿🇼'), 'en'), 1);
+      // Nor a language another flag stands for; it may be one none does.
+      expect(rank(copy('Film 2026', '🇿🇼'), 'pl', own: 'pl'), 2);
+      expect(rank(copy('Film 2026', '🇿🇼'), 'sn', own: 'sn'), 1);
+    });
+    test('the words they use', () {
+      for (final name in [
+        'Movie.2026.1080p.WEB-DL.Lektor.PL',
+        'Movie.2026.PLDUB.1080p.WEB-DL',
+        'Movie 2026 Dubbing PL 1080p',
+        'Movie.2026.1080p.WEB-DL.Dublado',
+        'Movie 2026 1080p Ukr Dub',
+        'Movie.2026.1080p.Ukr.Dub',
+      ]) {
+        expect(rank(copy(name), 'en'), 2, reason: name);
+      }
+      expect(rank(copy('Movie 2026 1080p Ukr Sub'), 'en'), 0);
+    });
+    test('a Polish or Norwegian film plays in its own', () {
+      expect(rank(copy('Film 2026 1080p', '🇵🇱'), 'pl', own: 'pl'), 0);
+      expect(rank(copy('Film 2026 1080p', '🇳🇴'), 'nb', own: 'nb'), 0);
+      expect(rank(copy('Film 2026 1080p', '🇭🇺'), 'pl', own: 'pl'), 2);
+    });
+  });
+
   group('Dark (German)', () {
     int de(TorrentStream s) => rank(s, 'de', own: 'de', title: 'Dark');
     int en(TorrentStream s) => rank(s, 'en', own: 'de', title: 'Dark');

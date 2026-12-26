@@ -13,6 +13,13 @@ will notice. Keep each line short and free of technical words.
 - A new **middle or first** number (4.5.x → 4.6.0) is a big update: everyone
   older sees the full-screen update when they open the app.
 
+## 4.10.8
+
+- More subtitles: when a film comes with its own subtitle files, Popcorn now uses them. New films often have subtitles this way first.
+- Films no longer play in another language by mistake: copies dubbed in Polish, Czech, Ukrainian and many more languages are now recognised and left out.
+- Copies that are really a different film are left out.
+- The description now shows for every film and series when you pause.
+
 ## 4.10.7
 
 - Goosebumps: The Vanishing now really plays: it was stuck loading.

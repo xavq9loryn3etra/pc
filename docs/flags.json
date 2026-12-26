@@ -8,8 +8,14 @@
   "ios": {
     "min_required_version": "4.3.7"
   },
-  "latest_version": "4.10.5",
+  "latest_version": "4.10.6",
   "release_notes": [
+    {
+      "version": "4.10.6",
+      "notes": [
+        "Some series that wouldn't play now do, such as Goosebumps: The Vanishing. Their subtitles and Skip Intro work too."
+      ]
+    },
     {
       "version": "4.10.5",
       "notes": [
@@ -36,12 +42,6 @@
       "notes": [
         "Subtitles line up with what's said sooner and more reliably.",
         "Opening a movie or show is smoother: its page no longer jerks just as it finishes sliding in."
-      ]
-    },
-    {
-      "version": "4.10.1",
-      "notes": [
-        "Subtitles now pick the copy made for the same kind of video you're watching, so episodes no longer end up a couple of seconds late partway through."
       ]
     }
   ]

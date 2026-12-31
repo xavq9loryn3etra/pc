@@ -8,8 +8,16 @@
   "ios": {
     "min_required_version": "4.3.7"
   },
-  "latest_version": "4.10.10",
+  "latest_version": "4.10.11",
   "release_notes": [
+    {
+      "version": "4.10.11",
+      "notes": [
+        "Fixed: when you'd watched every episode out so far, a series lost its \"Watched\" marks. They now stay, and lost ones come back.",
+        "Continue Watching shows the poster of the season you're watching.",
+        "Trending shows a new season's own poster for its first three months."
+      ]
+    },
     {
       "version": "4.10.10",
       "notes": [
@@ -41,12 +49,6 @@
       "version": "4.10.7",
       "notes": [
         "Goosebumps: The Vanishing now really plays: it was stuck loading."
-      ]
-    },
-    {
-      "version": "4.10.6",
-      "notes": [
-        "Some series that wouldn't play now do, such as Goosebumps: The Vanishing. Their subtitles and Skip Intro work too."
       ]
     }
   ]

@@ -247,6 +247,26 @@ class NewEpisodeWatch {
     await prefs.setString(_checkKey, jsonEncode(_nextCheck));
   }
 
+  /// Up to 4.10.10, a series that left Continue Watching watched lost its
+  /// episodes' watched marks. Every one of those still waiting here with no
+  /// marks at all gets them back: the episode it finished and the ones
+  /// before it that season. (The last 60 at most: long anime number theirs
+  /// into the hundreds.)
+  void restoreLostMarks() {
+    for (final e in _waiting.entries) {
+      final entry = e.value;
+      if (entry is! Map) continue;
+      final season = entry['season'], episode = entry['episode'];
+      if (season is! num || episode is! num || episode < 1) continue;
+      final last = episode.toInt();
+      SavedMoviesService().restoreWatched(
+        e.key.substring('tv_'.length),
+        season.toInt(),
+        [for (var n = last > 60 ? last - 59 : 1; n <= last; n++) n],
+      );
+    }
+  }
+
   // --- Looking up ---
 
   /// Starts looking a little after the app's first frame, then twice a
@@ -277,6 +297,8 @@ class NewEpisodeWatch {
 
   Future<void> _checkAll(TMDBService tmdb, bool ignoreSchedule) async {
     _trimAndForget(SyncLedger().now());
+    // (Again here: a sync may have brought some since the start.)
+    restoreLostMarks();
     final history = SavedMoviesService();
     var changed = false;
     final keys = _waiting.keys.toList()

@@ -32,6 +32,7 @@ import 'enums/app_mode.dart';
 import 'services/background_download_service.dart';
 import 'services/crash_reports.dart';
 import 'services/new_episode_watch.dart';
+import 'services/season_posters.dart';
 import 'services/saved_movies_service.dart';
 import 'services/subtitle_timing_store.dart';
 import 'services/sync/sync_ledger.dart';
@@ -162,7 +163,11 @@ void main() async {
   await _initStep('SyncLedger', SyncLedger().init);
   await _initStep('SavedMoviesService', SavedMoviesService().init);
   // Series waiting for a new episode (synced, so before SyncService).
-  await _initStep('NewEpisodeWatch', NewEpisodeWatch().init);
+  await _initStep('NewEpisodeWatch', () async {
+    await NewEpisodeWatch().init();
+    NewEpisodeWatch().restoreLostMarks();
+  });
+  await _initStep('SeasonPosters', SeasonPosters().init);
   // Confirmed subtitle timings (synced, so before SyncService).
   await _initStep('SubtitleTimingStore', SubtitleTimingStore().init);
   await _initStep('AppModeService', AppModeService().init);

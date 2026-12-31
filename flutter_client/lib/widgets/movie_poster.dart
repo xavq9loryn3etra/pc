@@ -9,6 +9,7 @@ import 'package:shimmer/shimmer.dart';
 import '../models/movie.dart';
 import '../theme/app_theme.dart';
 import '../services/saved_movies_service.dart';
+import '../services/season_posters.dart';
 import '../services/feature_flags_service.dart';
 import 'artwork_glow.dart';
 import 'card_menu.dart';
@@ -38,6 +39,9 @@ class MoviePoster extends StatefulWidget {
   final String? heroTag;
   final bool showTitle;
 
+  /// Which of a series' posters: its main one unless said.
+  final SeasonPoster seasonPoster;
+
   const MoviePoster({
     super.key,
     required this.movie,
@@ -49,6 +53,7 @@ class MoviePoster extends StatefulWidget {
     this.height = 180,
     this.showTitle = false,
     this.heroTag,
+    this.seasonPoster = SeasonPoster.none,
   });
 
   @override
@@ -66,6 +71,85 @@ class _MoviePosterState extends State<MoviePoster> {
 
   // The poster's picture, for where its menu opens (see onMenu).
   final GlobalKey _posterKey = GlobalKey();
+
+  // The season's poster shown in the main one's place (see
+  // MoviePoster.seasonPoster), and the one being loaded to be.
+  String? _seasonUrl;
+  String? _seasonLoading;
+
+  bool get _bySeason =>
+      widget.seasonPoster != SeasonPoster.none && widget.movie.type == 'tv';
+
+  @override
+  void initState() {
+    super.initState();
+    SeasonPosters().addListener(_updateSeasonPoster);
+    _seasonUrl = _wantedSeasonUrl();
+  }
+
+  @override
+  void didUpdateWidget(MoviePoster old) {
+    super.didUpdateWidget(old);
+    if (old.movie.storageKey != widget.movie.storageKey) {
+      // Another title's card now.
+      _seasonLoading = null;
+      _seasonUrl = _wantedSeasonUrl();
+    } else {
+      _updateSeasonPoster();
+    }
+  }
+
+  String? _wantedSeasonUrl() {
+    if (!_bySeason) return null;
+    final posters = SeasonPosters()..request(widget.movie.id);
+    return posters.of(widget.movie.id, widget.seasonPoster,
+        season: widget.movie.currentSeason);
+  }
+
+  /// Puts the poster it should have in place, once it's loaded: the one
+  /// before stays till then, and for good if it won't load.
+  void _updateSeasonPoster() {
+    if (!_bySeason && _seasonUrl == null) return;
+    final wanted = _wantedSeasonUrl();
+    if (wanted == _seasonUrl) {
+      _seasonLoading = null;
+      return;
+    }
+    if (wanted == null) {
+      _seasonLoading = null;
+      // (After this frame: didUpdateWidget calls it too.)
+      _seasonUrl = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
+      WidgetsBinding.instance.scheduleFrame();
+      return;
+    }
+    if (wanted == _seasonLoading) return;
+    _seasonLoading = wanted;
+    var loaded = true;
+    precacheImage(
+      ResizeImage.resizeIfNeeded(
+        null,
+        widget.height == double.infinity
+            ? null
+            : _decodeHeight(
+                widget.height, MediaQuery.devicePixelRatioOf(context)),
+        CachedNetworkImageProvider(wanted),
+      ),
+      context,
+      onError: (_, __) => loaded = false,
+    ).then((_) {
+      if (!mounted || _seasonLoading != wanted) return;
+      _seasonLoading = null;
+      if (loaded) setState(() => _seasonUrl = wanted);
+    });
+  }
+
+  // Decoded at the size it's drawn, with a little to spare for growing when
+  // selected (a TV).
+  static int _decodeHeight(double drawn, double dpr) =>
+      (drawn * dpr * 1.15).ceil().clamp(64, 2400);
 
   Future<void> _openMenu() async {
     final onMenu = widget.onMenu;
@@ -125,6 +209,7 @@ class _MoviePosterState extends State<MoviePoster> {
 
   @override
   void dispose() {
+    SeasonPosters().removeListener(_updateSeasonPoster);
     _hovered.dispose();
     super.dispose();
   }
@@ -229,7 +314,7 @@ class _MoviePosterState extends State<MoviePoster> {
                   currentSeason != null &&
                   currentEpisode != null;
 
-              final posterUrl = widget.movie.posterUrl;
+              final posterUrl = _seasonUrl ?? widget.movie.posterUrl;
               final hasPoster = posterUrl != null && posterUrl.isNotEmpty;
               final isSvg =
                   hasPoster && posterUrl.toLowerCase().endsWith('.svg');
@@ -238,8 +323,7 @@ class _MoviePosterState extends State<MoviePoster> {
               // (a TV) — not a fixed 400 tall and half again, several times
               // the memory of each poster on a phone's grid.
               final dpr = MediaQuery.of(context).devicePixelRatio;
-              int decodeHeightFor(double drawn) =>
-                  (drawn * dpr * 1.15).ceil().clamp(64, 2400);
+              int decodeHeightFor(double drawn) => _decodeHeight(drawn, dpr);
               final Widget image = !hasPoster
                   ? Container(
                       color: Colors.grey[900],

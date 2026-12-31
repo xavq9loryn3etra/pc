@@ -1148,7 +1148,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         final show = history.getMovieFromHistory(widget.movie.id,
             type: widget.movie.type);
         await history.removeFromHistory(widget.movie.id,
-            type: widget.movie.type);
+            type: widget.movie.type, watched: true);
         if (widget.movie.type == 'tv' && finishedEpisode != null) {
           await NewEpisodeWatch().remember(show ?? widget.movie,
               season: finishedSeason, episode: finishedEpisode);

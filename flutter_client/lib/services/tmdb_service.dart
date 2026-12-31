@@ -1852,6 +1852,31 @@ class TMDBService {
     }
   }
 
+  /// Show [tvId]'s seasons' posters and when each began, by TMDB's own
+  /// season numbers, for SeasonPosters. Null when TMDB couldn't be asked.
+  Future<Map<int, ({String? poster, String? airDate})>?> seasonArt(
+      String tvId) async {
+    try {
+      final response = await _dio.get(
+        '$_baseUrl/tv/$tvId',
+        queryParameters: {'api_key': _apiKey},
+      );
+      return {
+        for (final s in response.data['seasons'] as List? ?? const [])
+          if (s is Map && s['season_number'] is int)
+            s['season_number'] as int: (
+              poster: s['poster_path'] == null
+                  ? null
+                  : '$_imageBase${s['poster_path']}',
+              airDate: s['air_date']?.toString(),
+            ),
+      };
+    } catch (e) {
+      print('TMDB season posters error: $e');
+      return null;
+    }
+  }
+
   Future<List<Episode>> _seasonEpisodes(String tvId, int seasonNumber) async {
     final key = 'season_${tvId}_$seasonNumber';
     if (_cache.containsKey(key) && _cache[key]!.isValid(30)) {

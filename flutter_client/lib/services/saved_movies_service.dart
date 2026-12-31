@@ -528,7 +528,12 @@ class SavedMoviesService with ChangeNotifier {
     }
   }
 
-  Future<void> removeFromHistory(String movieId, {String? type}) async {
+  /// Takes a title off Continue Watching. [watched]: because it's been
+  /// watched to its end, not by the viewer — a series then keeps which of
+  /// its episodes were watched, here and on the other devices (they used to
+  /// go too: a series caught up on showed none as watched, 1 Jan 2027).
+  Future<void> removeFromHistory(String movieId,
+      {String? type, bool watched = false}) async {
     final historyKey = _historyKeyFor(movieId, type);
     if (historyKey != null) {
       final removed = getMovieFromHistory(movieId, type: type);
@@ -536,6 +541,10 @@ class SavedMoviesService with ChangeNotifier {
       _history.remove(historyKey);
       // Its episodes go with it on other devices too (SyncData).
       SyncLedger().remove('history', historyKey);
+      // Unless they're kept: recorded as later than the removal, which
+      // takes only what's older (any app version's sync).
+      final keepEpisodes = watched && removed?.type == 'tv';
+      if (keepEpisodes) _keepEpisodesOf(movieId);
       _historyCache = null;
       _historyById.clear();
       await _saveHistory();
@@ -546,7 +555,7 @@ class SavedMoviesService with ChangeNotifier {
 
       // Clear associated episode history — of a show only: a movie with
       // the same id has none, and the show's is not its to lose.
-      if (removed?.type == 'tv') {
+      if (removed?.type == 'tv' && !keepEpisodes) {
         final prefix = 'tv_${movieId}_';
         _episodeHistory.removeWhere((key, _) => key.startsWith(prefix));
         _episodeLengths.removeWhere((key, _) => key.startsWith(prefix));
@@ -557,6 +566,30 @@ class SavedMoviesService with ChangeNotifier {
       await prefs.setString(_episodeLengthsKey, jsonEncode(_episodeLengths));
       notifyListeners();
     }
+  }
+
+  void _keepEpisodesOf(String showId) {
+    final prefix = 'tv_${showId}_';
+    SyncLedger().touchAll(
+      'episodes',
+      [for (final key in _episodeHistory.keys) if (key.startsWith(prefix)) key],
+      after: SyncLedger().removedIn('history')['tv_$showId'],
+    );
+  }
+
+  /// Marks [episodes] of show [showId]'s season [season] as watched, if
+  /// none of the show's episodes has any progress kept (see
+  /// NewEpisodeWatch.restoreLostMarks). Returns whether it did.
+  bool restoreWatched(String showId, int season, Iterable<int> episodes) {
+    final prefix = 'tv_${showId}_';
+    if (_episodeHistory.keys.any((key) => key.startsWith(prefix))) return false;
+    for (final e in episodes) {
+      _episodeHistory[_episodeKey(showId, season, e)] = 1.0;
+    }
+    _keepEpisodesOf(showId);
+    _markDirty();
+    notifyListeners();
+    return true;
   }
 
   /// Everything [removeFromHistory] would take away for the title with

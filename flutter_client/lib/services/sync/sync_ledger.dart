@@ -90,9 +90,11 @@ class SyncLedger {
   }
 
   /// Every one of [keys] in [section] changed, just now (titles brought
-  /// back). With none, just says something changed.
-  void touchAll(String section, Iterable<String> keys) {
-    final t = now();
+  /// back). With none, just says something changed. Recorded as later than
+  /// [after], if given, even within the same millisecond.
+  void touchAll(String section, Iterable<String> keys, {int? after}) {
+    var t = now();
+    if (after != null && t <= after) t = after + 1;
     final changed = _changed.putIfAbsent(section, () => {});
     for (final key in keys) {
       changed[key] = t;

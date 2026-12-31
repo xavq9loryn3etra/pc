@@ -11,6 +11,7 @@ import 'quick_play.dart';
 import 'details_screen.dart';
 import '../widgets/image_precache.dart';
 import '../services/saved_movies_service.dart';
+import '../services/season_posters.dart';
 import '../services/movie_tab_service.dart';
 import '../services/tv_device.dart';
 import '../widgets/artwork_glow.dart';
@@ -688,6 +689,11 @@ class _DesktopSectionListState extends State<_DesktopSectionList> {
                       movie: movie,
                       showTitle: true,
                       heroTag: '${widget.heroPrefix}_${movie.id}',
+                      seasonPoster: switch (widget.heroPrefix) {
+                        'desktop_history' => SeasonPoster.watching,
+                        'desktop_trending' => SeasonPoster.newest,
+                        _ => SeasonPoster.none,
+                      },
                       onTap: () => widget.onTap(movie),
                       onMenu: widget.onMenu != null
                           ? (rect) => widget.onMenu!(movie, rect)

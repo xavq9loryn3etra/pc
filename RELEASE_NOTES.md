@@ -13,6 +13,12 @@ will notice. Keep each line short and free of technical words.
 - A new **middle or first** number (4.5.x → 4.6.0) is a big update: everyone
   older sees the full-screen update when they open the app.
 
+## 4.10.11
+
+- Fixed: when you'd watched every episode out so far, a series lost its "Watched" marks. They now stay, and lost ones come back.
+- Continue Watching shows the poster of the season you're watching.
+- Trending shows a new season's own poster for its first three months.
+
 ## 4.10.10
 
 - On computers, films look better: a sharper picture, slightly richer colours, smoother skies and dark scenes, and brighter HDR films.

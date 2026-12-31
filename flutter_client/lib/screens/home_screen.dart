@@ -11,6 +11,7 @@ import 'details_screen.dart';
 import '../widgets/hero_banner.dart';
 import '../widgets/movie_poster.dart';
 import '../services/saved_movies_service.dart';
+import '../services/season_posters.dart';
 import '../services/feature_flags_service.dart';
 import '../services/tv_device.dart';
 import '../widgets/skeletons.dart';
@@ -124,6 +125,11 @@ class _MovieHomeScreenState extends State<MovieHomeScreen> {
         // Simulate "Top Rated" for now by fetching action movies or similar
         // Ideally we add a getTopRated() method to TMDBService later
         topRated = trending.reversed.toList();
+      }
+
+      // New seasons' posters, meanwhile, so the row opens with them.
+      for (final m in trending) {
+        if (m.type == 'tv') SeasonPosters().request(m.id);
       }
 
       // The hero's slideshow: the top ten with a picture to show, from
@@ -408,6 +414,7 @@ class _MovieHomeScreenState extends State<MovieHomeScreen> {
         width: posterRect.width,
         height: posterRect.height,
         onPlay: () {},
+        seasonPoster: SeasonPoster.watching,
       ),
       actions: [
         CardMenuAction(
@@ -489,6 +496,11 @@ class _MovieHomeScreenState extends State<MovieHomeScreen> {
                 movie: movieDisplay,
                 showTitle: true,
                 heroTag: tag,
+                seasonPoster: switch (heroPrefix) {
+                  'history' => SeasonPoster.watching,
+                  'trending' => SeasonPoster.newest,
+                  _ => SeasonPoster.none,
+                },
                 onTap: () => _navigateToDetails(movieDisplay, heroTag: tag),
                 onMenu: heroPrefix == 'history'
                     ? (rect) => _openHistoryMenu(movieDisplay, rect,

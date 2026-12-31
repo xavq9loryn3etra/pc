@@ -8,8 +8,19 @@
   "ios": {
     "min_required_version": "4.3.7"
   },
-  "latest_version": "4.10.9",
+  "latest_version": "4.10.10",
   "release_notes": [
+    {
+      "version": "4.10.10",
+      "notes": [
+        "On computers, films look better: a sharper picture, slightly richer colours, smoother skies and dark scenes, and brighter HDR films.",
+        "Voices are clearer in films with surround sound, above all in earphones.",
+        "The player no longer waits for the download while you watch, which could freeze it for a few seconds.",
+        "On computers and TVs, the player's controls stay on screen while the list of episodes is open.",
+        "Fixed: on computers, Popcorn could close by itself when another film or episode started.",
+        "The sync button inside the player's Subtitles button looks better: it now has its own soft circle."
+      ]
+    },
     {
       "version": "4.10.9",
       "notes": [
@@ -36,15 +47,6 @@
       "version": "4.10.6",
       "notes": [
         "Some series that wouldn't play now do, such as Goosebumps: The Vanishing. Their subtitles and Skip Intro work too."
-      ]
-    },
-    {
-      "version": "4.10.5",
-      "notes": [
-        "Subtitles now follow what's actually said: versions retold from another language are only used until a proper one is ready.",
-        "Copies of a film with another language's subtitles stuck on the picture are no longer picked.",
-        "Fake copies of new films are skipped. A film with no real copy yet now simply says \"Still in cinemas\".",
-        "Clearer messages when a quality won't start."
       ]
     }
   ]

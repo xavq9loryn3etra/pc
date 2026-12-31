@@ -37,8 +37,10 @@ class PlayerSettingsPanel extends StatefulWidget {
   final ValueChanged<SubtitleTrackData?> onSubtitleSelected;
 
   /// The subtitles shown are being synced (their sync button turns), and
-  /// what pressing it does — check their timing again now — or null where
-  /// there's nothing to sync (built into the video).
+  /// what pressing it does — check their timing again now — or null with
+  /// subtitles off. The button's on the Subtitles row of the main menu (a
+  /// phone's Settings); a wide player has it in its Subtitles button
+  /// instead (see _buildPlayerActions).
   final bool subtitleSyncing;
   final VoidCallback? onResyncSubtitles;
   final String Function(String) getLanguageName;
@@ -420,6 +422,12 @@ class _PlayerSettingsPanelState extends State<PlayerSettingsPanel>
             icon: Icons.subtitles_rounded,
             title: 'Subtitles',
             subtitle: activeSubtitleLabel,
+            action: widget.onResyncSubtitles == null
+                ? null
+                : SubtitleSyncButton(
+                    syncing: widget.subtitleSyncing,
+                    onPressed: widget.onResyncSubtitles!,
+                  ),
             trailing: chevron,
             onTap: () => setState(() => _currentView = 'subtitles'),
           ),
@@ -667,12 +675,6 @@ class _PlayerSettingsPanelState extends State<PlayerSettingsPanel>
 
   Widget _subtitleRow(SubtitleTrackData track, String name) {
     final chosen = widget.selectedSubtitle?.id == track.id;
-    // The chosen subtitles' sync button: turning while they're synced, and
-    // pressed to sync them again, if they look out of time.
-    final resync = widget.onResyncSubtitles;
-    final Widget? sync = chosen && resync != null
-        ? _SubtitleSyncButton(syncing: widget.subtitleSyncing, onPressed: resync)
-        : null;
     // Sinhala made from English with the viewer's Gemini key: greyed out
     // until there's a key.
     if (track.translatedFrom != null) {
@@ -704,7 +706,6 @@ class _PlayerSettingsPanelState extends State<PlayerSettingsPanel>
       return _buildRow(
         title: name,
         subtitle: note,
-        action: sync,
         trailing: chosen ? _check : null,
         onTap: () => widget.onSubtitleSelected(track),
       );
@@ -716,7 +717,6 @@ class _PlayerSettingsPanelState extends State<PlayerSettingsPanel>
     return _buildRow(
       title: name,
       subtitle: note,
-      action: sync,
       trailing: chosen ? _check : null,
       onTap: () => widget.onSubtitleSelected(track),
     );
@@ -766,19 +766,22 @@ class _PlayerSettingsPanelState extends State<PlayerSettingsPanel>
   }
 }
 
-/// The chosen subtitles' sync button (see PlayerSettingsPanel's
-/// subtitleSyncing): its arrows turn while they're being synced.
-class _SubtitleSyncButton extends StatefulWidget {
+/// The subtitles' sync button, in the player's Subtitles button (or on the
+/// Subtitles row of a phone's Settings: owner, 31 Dec 2026; it was beside
+/// the chosen language): pressed if they look out of time, its arrows turn
+/// while they're being synced.
+class SubtitleSyncButton extends StatefulWidget {
   final bool syncing;
   final VoidCallback onPressed;
 
-  const _SubtitleSyncButton({required this.syncing, required this.onPressed});
+  const SubtitleSyncButton(
+      {super.key, required this.syncing, required this.onPressed});
 
   @override
-  State<_SubtitleSyncButton> createState() => _SubtitleSyncButtonState();
+  State<SubtitleSyncButton> createState() => _SubtitleSyncButtonState();
 }
 
-class _SubtitleSyncButtonState extends State<_SubtitleSyncButton>
+class _SubtitleSyncButtonState extends State<SubtitleSyncButton>
     with SingleTickerProviderStateMixin {
   late final AnimationController _turn = AnimationController(
     vsync: this,
@@ -792,7 +795,7 @@ class _SubtitleSyncButtonState extends State<_SubtitleSyncButton>
   }
 
   @override
-  void didUpdateWidget(_SubtitleSyncButton old) {
+  void didUpdateWidget(SubtitleSyncButton old) {
     super.didUpdateWidget(old);
     _update();
   }
@@ -818,8 +821,17 @@ class _SubtitleSyncButtonState extends State<_SubtitleSyncButton>
   Widget build(BuildContext context) {
     return IconButton(
       tooltip: widget.syncing ? 'Syncing subtitles' : 'Sync subtitles',
-      visualDensity: VisualDensity.compact,
-      onPressed: widget.syncing ? null : widget.onPressed,
+      padding: EdgeInsets.zero,
+      visualDensity: VisualDensity.standard,
+      constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+      style: const ButtonStyle(
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      // (Still a button while it turns, doing nothing: off, a TV remote's
+      // selection would jump away from it.)
+      onPressed: () {
+        if (!widget.syncing) widget.onPressed();
+      },
       icon: RotationTransition(
         turns: _turn,
         child: Icon(

@@ -424,6 +424,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   // (tried again when there are others); those timed so; subtitles'
   // downloaded text, by url.
   final Map<String, String> _retimedPaths = {};
+  // How each of those was retimed (see _doubtRetiming).
+  final Map<String, TimingMap> _retimedMaps = {};
   // A timed copy that drifts from the video (made for a slightly different
   // cut): its delay at points along the video, and its file retimed piece
   // by piece to them (see _followDrift).

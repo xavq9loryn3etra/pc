@@ -389,6 +389,24 @@ abstract final class SubtitleSync {
   /// See [bestStretch]'s near.
   static const double _nearTalk = 0.6;
 
+  /// The parts of [ranges] (stretches of the video, in seconds) within
+  /// [reach] of [at]: where to listen when the viewer says the subtitles
+  /// are out of time there (see PlayerScreen._resyncSubtitles). Five
+  /// minutes each way holds the separate stretches that have to agree.
+  static List<({double start, double end})> around(
+    List<({double start, double end})> ranges,
+    double at, {
+    double reach = 300,
+  }) =>
+      [
+        for (final r in ranges)
+          if (r.end > at - reach && r.start < at + reach)
+            (
+              start: math.max(r.start, at - reach),
+              end: math.min(r.end, at + reach),
+            ),
+      ];
+
   // ─── Subtitles ───
 
   static final RegExp _arrow = RegExp(

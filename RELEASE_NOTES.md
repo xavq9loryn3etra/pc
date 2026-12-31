@@ -13,6 +13,11 @@ will notice. Keep each line short and free of technical words.
 - A new **middle or first** number (4.5.x → 4.6.0) is a big update: everyone
   older sees the full-screen update when they open the app.
 
+## 4.10.9
+
+- Subtitles out of time? The sync button now checks them against the part you're watching, so it can find a better fit. It works while paused too.
+- The sync button is easier to reach: it's in the player's Subtitles button. On phones, it's in the player's Settings, beside Subtitles.
+
 ## 4.10.8
 
 - More subtitles: when a film comes with its own subtitle files, Popcorn now uses them. New films often have subtitles this way first.

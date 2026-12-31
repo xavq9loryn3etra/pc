@@ -477,7 +477,17 @@ extension _PlayerBottomBar on _PlayerScreenState {
                     icon: Icons.subtitles_rounded,
                     label: 'Subtitles',
                     selected: _menuOpen('subtitles'),
-                    loading: _subtitlesSyncing,
+                    // Their sync button (its arrows turn while they're
+                    // synced), with subtitles on.
+                    action: _selectedSubtitle == null
+                        ? null
+                        : SubtitleSyncButton(
+                            syncing: _subtitlesSyncing,
+                            onPressed: () {
+                              _resetControlsTimer();
+                              _resyncSubtitles();
+                            },
+                          ),
                     onPressed: () =>
                         _toggleSettingsPanel('subtitles', _subtitlesButtonKey),
                   )),

@@ -279,6 +279,40 @@ void main() {
       expect(at, 1);
     });
 
+    test('sync pressed: the stretches heard are the ones around there', () {
+      // The Mentalist S4E23, all downloaded, sync pressed at minute 20: talk
+      // everywhere, the most of it at the start (where the doubted timing
+      // was heard).
+      final cues = [
+        for (var t = 0.0; t < 2500; t += 4)
+          SubtitleCue(t, t + (t < 300 ? 3.5 : 2.5)),
+      ];
+      const all = [(start: 0.0, end: 2520.0)];
+      final near = SubtitleSync.around(all, 1200);
+      expect(near, [(start: 900.0, end: 1500.0)]);
+      final heard = <({double start, double end})>[];
+      for (var i = 0; i < 3; i++) {
+        final s = SubtitleSync.bestStretch(
+            cues: cues,
+            available: near,
+            length: 120,
+            heard: heard,
+            near: 1200)!;
+        expect(s.start, greaterThanOrEqualTo(900));
+        expect(s.end, lessThanOrEqualTo(1500));
+        for (final h in heard) {
+          expect(s.end <= h.start || s.start >= h.end, isTrue);
+        }
+        heard.add(s);
+      }
+      expect(((heard.first.start + heard.first.end) / 2 - 1200).abs(),
+          lessThanOrEqualTo(10));
+      // Cut to what's downloaded; nothing where nothing is.
+      expect(SubtitleSync.around(const [(start: 1100, end: 1250)], 1200),
+          [(start: 1100.0, end: 1250.0)]);
+      expect(SubtitleSync.around(const [(start: 0, end: 300)], 1200), isEmpty);
+    });
+
     test('too few subtitles around: no answer', () {
       final r = SubtitleSync.find(pcm,
           windowStart: 0, cues: const [SubtitleCue(5, 6), SubtitleCue(9, 10)]);

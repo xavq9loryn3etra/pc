@@ -495,6 +495,10 @@ class GlassPillButton extends StatelessWidget {
   /// between them instead of one each.
   final bool grouped;
 
+  /// A small button of its own at the pill's right end, inside its glass
+  /// (the player's Subtitles: sync them), or null.
+  final Widget? action;
+
   const GlassPillButton({
     super.key,
     this.icon,
@@ -507,6 +511,7 @@ class GlassPillButton extends StatelessWidget {
     this.busy = false,
     this.loading = false,
     this.grouped = false,
+    this.action,
   });
 
   static const _shape = StadiumBorder();
@@ -544,7 +549,7 @@ class GlassPillButton extends StatelessWidget {
                   children: [
                     // Busy: the orb itself, over the glass, under the label.
                     Positioned.fill(child: BusyOrb(on: busy, spill: false)),
-                    Material(
+                    _withAction(Material(
                       type: MaterialType.transparency,
                       shape: _shape,
                       child: InkWell(
@@ -614,7 +619,7 @@ class GlassPillButton extends StatelessWidget {
                           ),
                         )),
                       ),
-                    ),
+                    )),
                   ],
                 ),
               ),
@@ -680,6 +685,22 @@ class _BusyOrbState extends State<BusyOrb> {
 }
 
 extension on GlassPillButton {
+  /// [button] with [GlassPillButton.action] beside it, when set: its own
+  /// button, not one inside the other (a TV remote goes from one to the
+  /// next).
+  Widget _withAction(Widget button) {
+    final action = this.action;
+    if (action == null) return button;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        button,
+        Material(type: MaterialType.transparency, child: action),
+        const SizedBox(width: 5),
+      ],
+    );
+  }
+
   /// [content] with [GlassPillButton.progress]'s fill behind it, when set.
   Widget _withFill(Widget content) {
     final progress = this.progress;

@@ -483,6 +483,10 @@ extension _PlayerBottomBar on _PlayerScreenState {
                         ? null
                         : SubtitleSyncButton(
                             syncing: _subtitlesSyncing,
+                            iconSize: MediaQuery.sizeOf(context).width >= 900
+                                ? 18
+                                : 16,
+                            idleColor: Colors.white,
                             onPressed: () {
                               _resetControlsTimer();
                               _resyncSubtitles();

@@ -496,7 +496,9 @@ class GlassPillButton extends StatelessWidget {
   final bool grouped;
 
   /// A small button of its own at the pill's right end, inside its glass
-  /// (the player's Subtitles: sync them), or null.
+  /// (the player's Subtitles: sync them), or null. It's in a soft lighter
+  /// circle, the same gap from the pill's edge all round (owner, 1 Jan
+  /// 2027: bare, it looked stuck on, with a big gap after the label).
   final Widget? action;
 
   const GlassPillButton({
@@ -549,7 +551,7 @@ class GlassPillButton extends StatelessWidget {
                   children: [
                     // Busy: the orb itself, over the glass, under the label.
                     Positioned.fill(child: BusyOrb(on: busy, spill: false)),
-                    _withAction(Material(
+                    _withAction(wide, Material(
                       type: MaterialType.transparency,
                       shape: _shape,
                       child: InkWell(
@@ -557,9 +559,13 @@ class GlassPillButton extends StatelessWidget {
                         customBorder: _shape,
                         onTap: onPressed,
                         child: _withFill(Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: wide ? 18 : 14,
-                            vertical: wide ? 11 : 8,
+                          padding: EdgeInsets.fromLTRB(
+                            wide ? 18 : 14,
+                            wide ? 11 : 8,
+                            action != null
+                                ? (wide ? 12 : 9)
+                                : (wide ? 18 : 14),
+                            wide ? 11 : 8,
                           ),
                           // Grows and shrinks smoothly when its label changes
                           // ("Subtitles" ↔ "Syncing…").
@@ -688,15 +694,23 @@ extension on GlassPillButton {
   /// [button] with [GlassPillButton.action] beside it, when set: its own
   /// button, not one inside the other (a TV remote goes from one to the
   /// next).
-  Widget _withAction(Widget button) {
+  Widget _withAction(bool wide, Widget button) {
     final action = this.action;
     if (action == null) return button;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         button,
-        Material(type: MaterialType.transparency, child: action),
-        const SizedBox(width: 5),
+        SizedBox.square(
+          dimension: wide ? 32 : 26,
+          child: Material(
+            color: Colors.white.withValues(alpha: 0.18),
+            shape: const CircleBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: action,
+          ),
+        ),
+        SizedBox(width: wide ? 6 : 4),
       ],
     );
   }

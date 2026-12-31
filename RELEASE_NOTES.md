@@ -13,6 +13,10 @@ will notice. Keep each line short and free of technical words.
 - A new **middle or first** number (4.5.x → 4.6.0) is a big update: everyone
   older sees the full-screen update when they open the app.
 
+## 4.10.10
+
+- The sync button inside the player's Subtitles button looks better: it now has its own soft circle.
+
 ## 4.10.9
 
 - Subtitles out of time? The sync button now checks them against the part you're watching, so it can find a better fit. It works while paused too.

@@ -774,8 +774,18 @@ class SubtitleSyncButton extends StatefulWidget {
   final bool syncing;
   final VoidCallback onPressed;
 
-  const SubtitleSyncButton(
-      {super.key, required this.syncing, required this.onPressed});
+  /// Its arrows' size and their colour while still: smaller and white in
+  /// the Subtitles button's circle (see GlassPillButton.action).
+  final double iconSize;
+  final Color idleColor;
+
+  const SubtitleSyncButton({
+    super.key,
+    required this.syncing,
+    required this.onPressed,
+    this.iconSize = 20,
+    this.idleColor = Colors.white70,
+  });
 
   @override
   State<SubtitleSyncButton> createState() => _SubtitleSyncButtonState();
@@ -836,8 +846,8 @@ class _SubtitleSyncButtonState extends State<SubtitleSyncButton>
         turns: _turn,
         child: Icon(
           Icons.sync_rounded,
-          size: 20,
-          color: widget.syncing ? Colors.white : Colors.white70,
+          size: widget.iconSize,
+          color: widget.syncing ? Colors.white : widget.idleColor,
         ),
       ),
     );

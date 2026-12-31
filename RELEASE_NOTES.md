@@ -15,6 +15,11 @@ will notice. Keep each line short and free of technical words.
 
 ## 4.10.10
 
+- On computers, films look better: a sharper picture, slightly richer colours, smoother skies and dark scenes, and brighter HDR films.
+- Voices are clearer in films with surround sound, above all in earphones.
+- The player no longer waits for the download while you watch, which could freeze it for a few seconds.
+- On computers and TVs, the player's controls stay on screen while the list of episodes is open.
+- Fixed: on computers, Popcorn could close by itself when another film or episode started.
 - The sync button inside the player's Subtitles button looks better: it now has its own soft circle.
 
 ## 4.10.9

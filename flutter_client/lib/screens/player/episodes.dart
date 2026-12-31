@@ -230,7 +230,8 @@ extension _PlayerEpisodes on _PlayerScreenState {
 
   void _openEpisodeBrowser() {
     // Covering the video, it pauses it; beside it, as a side panel, the
-    // video plays on (and its controls hide again in a moment, as ever).
+    // video plays on, its controls staying up with it as with a menu
+    // (see _resetControlsTimer).
     final asPanel = playerIsWide(context);
     if (_isPlaying && !asPanel) {
       _pausedForEpisodeBrowser = true;
@@ -285,6 +286,8 @@ extension _PlayerEpisodes on _PlayerScreenState {
         _controlsVisible = true;
       }
     });
+    // The controls stayed up with the panel: they hide in a moment again.
+    _resetControlsTimer();
     _animateEpisodeDrawerClosed();
   }
 

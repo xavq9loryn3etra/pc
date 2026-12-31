@@ -25,6 +25,7 @@ import '../services/torrent/built_in_subtitles.dart';
 import '../services/torrent/copy_subtitles.dart';
 import '../services/background_download_service.dart';
 import '../services/new_episode_watch.dart';
+import '../services/picture_treatment.dart';
 import '../services/saved_movies_service.dart';
 import '../services/torrent/torrent_index_service.dart';
 import '../services/torrent/torrent_paths.dart';
@@ -134,6 +135,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   String _chipOutput = '';
   String _chipDecoder = '';
   Timer? _frameDropLog;
+  // On computers only (see PictureTreatment).
+  PictureTreatment? _picture;
 
   // True when we auto-paused for backgrounding, so we only auto-resume
   // playback that we paused ourselves (not a pause the user chose manually
@@ -910,6 +913,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       configuration: VideoChip.configuration(chip: _chip),
     );
     if (_chip) unawaited(VideoChip.started());
+    if (isComputer) _picture = PictureTreatment(player, controller);
 
     _initPlayer();
     _subscribeToTorrent(_torrentId);
@@ -1079,6 +1083,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   @override
   void dispose() {
     _frameDropLog?.cancel();
+    _picture?.dispose();
     if (_chip) unawaited(VideoChip.ended());
     HardwareKeyboard.instance.removeHandler(_onHardwareKey);
     WidgetsBinding.instance.removeObserver(this);
@@ -1316,6 +1321,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     final translationLoaded =
         source == null || (_sinhala != null && _sinhalaFrom == source.id);
     final size = MediaQuery.of(context).size;
+    // The film's drawn at the window's own size (in real pixels).
+    _picture?.fitTo(
+        size * MediaQuery.devicePixelRatioOf(context), _videoFit.boxFit);
     final wide = playerIsWide(context);
     // Camera cutout (punch hole / notch) — the video draws under it (see
     // MainActivity), but the controls stay clear of it.

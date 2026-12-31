@@ -699,12 +699,15 @@ extension _PlayerSubtitles on _PlayerScreenState {
       for (var round = 0; round < 300 && queue.isNotEmpty; round++) {
         if (round > 0) await Future.delayed(const Duration(seconds: 1));
         if (gone()) return;
-        // Four a second: each asks the engine, on the thread that draws.
+        // Four a second, asked off the thread that draws.
         final now = queue.take(4).toList();
         final again = <CopySubtitle>[];
         final found = <SubtitleTrackData>[];
-        for (final s in now) {
-          final there = engine.fetchFile(torrentId, s.file.index);
+        final asked = await engine.fetchFiles(
+            torrentId, [for (final s in now) s.file.index]);
+        if (gone()) return;
+        for (final (i, s) in now.indexed) {
+          final there = asked[i];
           if (there == null) continue; // It can't be had.
           final track = there
               ? await _readCopySubtitle(s, stream, folder, temp.path + sep)

@@ -143,7 +143,16 @@ class TorrentEngineService {
       }
     }
 
-    _stateSaveTimer = Timer.periodic(const Duration(minutes: 3), (_) => save());
+    // (Off the thread that draws: it waits for the engine.)
+    _stateSaveTimer = Timer.periodic(const Duration(minutes: 3), (_) async {
+      try {
+        if (await engine.saveSessionStateInBackground()) {
+          print('Torrent engine state saved');
+        }
+      } catch (e) {
+        print('Error saving torrent engine state: $e');
+      }
+    });
     _lifecycle = AppLifecycleListener(onHide: save);
   }
 
@@ -910,14 +919,14 @@ class TorrentEngineService {
     }
   }
 
-  /// Has the small file [fileIndex] of torrent [id] (a subtitle beside the
-  /// video) downloaded, behind what's playing; asked again until it's true:
-  /// all on disk. Null when it can't be had.
-  bool? fetchFile(int id, int fileIndex) {
+  /// Has the small files [fileIndexes] of torrent [id] (subtitles beside
+  /// the video) downloaded, behind what's playing; asked again until each is
+  /// true: all on disk. Null for one that can't be had.
+  Future<List<bool?>> fetchFiles(int id, List<int> fileIndexes) async {
     try {
-      return engine.fetchFile(id, fileIndex);
+      return await engine.fetchFiles(id, fileIndexes);
     } catch (_) {
-      return null;
+      return List.filled(fileIndexes.length, null);
     }
   }
 

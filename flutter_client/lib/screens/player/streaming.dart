@@ -86,6 +86,7 @@ extension _PlayerStreaming on _PlayerScreenState {
       if (!mounted || !_isPlaying) return;
       try {
         final shown = await mpv.getProperty('frame-drop-count');
+        await _picture?.check(mpv, int.tryParse(shown) ?? 0);
         final decoder = await mpv.getProperty('decoder-frame-drop-count');
         final late = await mpv.getProperty('vo-delayed-frame-count');
         print('[video] dropped: output $shown, decoder $decoder, '
@@ -126,6 +127,8 @@ extension _PlayerStreaming on _PlayerScreenState {
       if (!mounted) return;
       await mpv.setProperty(p.key, p.value);
     }
+    await _picture?.start(mpv);
+    if (!mounted) return;
     await _configureCinemaSound(mpv);
     // Multi-language releases often make a dub their default audio track;
     // pick the one in the title's audio language when there is one —

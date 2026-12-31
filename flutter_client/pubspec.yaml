@@ -36,7 +36,11 @@ dependencies:
   cupertino_icons: ^1.0.8
   dio: ^5.9.1
   media_kit: ^1.2.6
-  media_kit_video: ^2.0.1
+  media_kit_video:
+    # 2.0.1 with its Windows surface change fixed (packages/media_kit_video/
+    # windows): Flutter could ask for the new surface before it was ready,
+    # which ended the app.
+    path: packages/media_kit_video
   media_kit_libs_video: ^1.0.7
   flutter_dotenv: ^6.0.0
   webview_flutter: ^4.13.1

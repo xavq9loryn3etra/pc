@@ -248,7 +248,9 @@ extension _PlayerSound on _PlayerScreenState {
   /// which is all Android's default lets through. Where it still has to be
   /// folded to stereo (stereo-only outputs; Windows' own layout is used
   /// there already), the bass channel is mixed in at half level instead of
-  /// being dropped, which is most of a film's weight. Each option is tried
+  /// being dropped, which is most of a film's weight, and the centre one
+  /// (the voices) at full strength: folded as usual it's turned down by 3 dB,
+  /// and speech was hard to hear in earphones. Each option is tried
   /// on its own: a libmpv without one just keeps its default.
   Future<void> _configureCinemaSound(NativePlayer mpv) async {
     final options = {
@@ -259,7 +261,7 @@ extension _PlayerSound on _PlayerScreenState {
       // surround speakers, the device takes the film's channels; on a plain
       // stereo device mpv folds them down as before.
       if (Platform.isAndroid || Platform.isWindows) 'audio-channels': 'auto',
-      'audio-swresample-o': 'lfe_mix_level=0.5',
+      'audio-swresample-o': 'lfe_mix_level=0.5,center_mix_level=1.0',
     };
     // A TV: Dolby Digital and DTS soundtracks go to the TV, soundbar or
     // receiver as they are (passthrough), for it to unpack: the real

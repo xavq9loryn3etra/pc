@@ -136,13 +136,15 @@ extension _PlayerControls on _PlayerScreenState {
     if (_isPlaying && !_loadingVideo) {
       _controlsTimer = Timer(const Duration(seconds: 4), () {
         // Not mid-seek either, while its ring is showing — nor while a
-        // menu's open: the seek bar and buttons stay with it (a mouse
-        // moving over the video restarts this timer meanwhile).
+        // menu's open, or the episode panel beside the video: the seek bar
+        // and buttons stay with it (a mouse moving over the video restarts
+        // this timer meanwhile). Closing it starts the wait again.
         if (mounted &&
             _isPlaying &&
             !_loadingVideo &&
             !_seekPending &&
             !_showSettingsPanel &&
+            !_showEpisodeDrawer &&
             // Nor while a TV's seek pointer is out: the spot picked
             // stays until OK or Back.
             _tvScrubTarget.value == null) {

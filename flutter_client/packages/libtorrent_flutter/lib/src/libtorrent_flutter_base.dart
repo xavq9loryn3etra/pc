@@ -9,6 +9,7 @@ import 'dart:isolate';
 
 import 'package:ffi/ffi.dart';
 
+import 'background_reader.dart';
 import 'ffi_bindings.dart';
 import 'models.dart';
 
@@ -130,6 +131,76 @@ int _nativeReleaseAndTrim(
       fileIndex, keepFrom, timeoutMs);
 }
 
+List<int> _nativeFetchFiles(
+    int sessionAddress, int torrentId, List<int> fileIndexes) {
+  final fn = TorrentBridgeBindings.open().fetchFile;
+  final session = Pointer<LtSessionOpaque>.fromAddress(sessionAddress);
+  return [
+    for (final i in fileIndexes) fn == null ? -1 : fn(session, torrentId, i),
+  ];
+}
+
+bool _nativeSaveSessionState(int sessionAddress, String path) {
+  final save = TorrentBridgeBindings.open().saveSessionState;
+  if (save == null) return false;
+  final p = path.toNativeUtf8();
+  try {
+    return save(Pointer<LtSessionOpaque>.fromAddress(sessionAddress), p) == 1;
+  } finally {
+    malloc.free(p);
+  }
+}
+
+// ─── Status polling, off the UI thread ──────────────────────────────────────
+
+typedef _EngineStatus = ({List<TorrentInfo> torrents, List<StreamInfo> streams});
+
+/// Makes the reading of the session at [sessionAddress]'s statuses, for a
+/// [BackgroundReader] (top-level: it's sent to its isolate, so it holds the
+/// address alone).
+Reading<_EngineStatus> Function() _statusReading(int sessionAddress) =>
+    () => _StatusReading(sessionAddress);
+
+class _StatusReading implements Reading<_EngineStatus> {
+  _StatusReading(int sessionAddress)
+      : _session = Pointer<LtSessionOpaque>.fromAddress(sessionAddress);
+
+  static const _maxStreams = 64;
+
+  final _b = TorrentBridgeBindings.open();
+  final Pointer<LtSessionOpaque> _session;
+
+  // Kept between reads (the torrents' was ~1.9 MB calloc'd every 600 ms);
+  // grown when there are more torrents.
+  Pointer<LtTorrentStatus> _torrents = nullptr;
+  int _torrentsCap = 0;
+  final Pointer<LtStreamStatus> _streams = calloc<LtStreamStatus>(_maxStreams);
+
+  @override
+  _EngineStatus read() {
+    final count = _b.getTorrentCount(_session);
+    if (count > _torrentsCap) {
+      if (_torrents != nullptr) calloc.free(_torrents);
+      _torrentsCap = count + 8;
+      _torrents = calloc<LtTorrentStatus>(_torrentsCap);
+    }
+    final n = _torrents == nullptr
+        ? 0
+        : _b.getAllStatuses(_session, _torrents, _torrentsCap);
+    final s = _b.getAllStreamStatuses(_session, _streams, _maxStreams);
+    return (
+      torrents: [for (var i = 0; i < n; i++) _toTorrentInfo(_torrents[i])],
+      streams: [for (var i = 0; i < s; i++) _toStreamInfo(_streams[i])],
+    );
+  }
+
+  @override
+  void close() {
+    if (_torrents != nullptr) calloc.free(_torrents);
+    calloc.free(_streams);
+  }
+}
+
 // ─── LibtorrentFlutter ──────────────────────────────────────────────────────
 
 /// The main libtorrent engine for Flutter.
@@ -157,8 +228,6 @@ class LibtorrentFlutter {
   // Stream status
   final _streamsCtrl = StreamController<Map<int, StreamInfo>>.broadcast();
   final Map<int, StreamInfo> _streams = {};
-
-  static const _maxStreams  = 64;
 
   LibtorrentFlutter._();
 
@@ -257,6 +326,29 @@ class LibtorrentFlutter {
     }
   }
 
+  /// [saveSessionState] off the UI thread, for the now-and-then saves while
+  /// the app's in use: it waits for the engine's network thread, and writes
+  /// a file. (Leaving the app, the plain one: this might not get to finish.)
+  Future<bool> saveSessionStateInBackground() {
+    final path = _sessionStatePath;
+    if (path == null || _disposed) return Future.value(false);
+    final addr = _session.address;
+    return _inBackground(() => _nativeSaveSessionState(addr, path));
+  }
+
+  // Calls under way in the background, so dispose can wait for them: they
+  // use the session.
+  final Set<Future<void>> _pendingAsks = {};
+
+  Future<R> _inBackground<R>(R Function() ask) {
+    final answer = Isolate.run(ask);
+    late final Future<void> done;
+    done = answer.then<void>((_) {}, onError: (_) {}).whenComplete(
+        () => _pendingAsks.remove(done));
+    _pendingAsks.add(done);
+    return answer;
+  }
+
   // ─── Torrent Management ─────────────────────────────────────────────────────
 
   /// Add a torrent from a magnet URI.
@@ -298,6 +390,7 @@ class LibtorrentFlutter {
     final hadStreams = _streams.values.any((s) => s.torrentId == id);
     stopAllStreamsForTorrent(id);
     _torrents.remove(id);
+    _goneTorrents.add(id);
     _torrentsCtrl.add(Map.unmodifiable(_torrents));
     final session = _session;
     void nativeRemove() => _b.removeTorrent(session, id, deleteFiles ? 1 : 0);
@@ -338,7 +431,9 @@ class LibtorrentFlutter {
       _streams.remove(sid);
     }
     _stopping.addAll(streamIds);
+    _goneStreams.addAll(streamIds);
     _releasing.add(torrentId);
+    _goneTorrents.add(torrentId);
     _torrents.remove(torrentId);
     _streamsCtrl.add(Map.unmodifiable(_streams));
     _torrentsCtrl.add(Map.unmodifiable(_torrents));
@@ -463,6 +558,7 @@ class LibtorrentFlutter {
     for (final id in ids) {
       _streams.remove(id);
       _stopping.add(id);
+      _goneStreams.add(id);
     }
     _streamsCtrl.add(Map.unmodifiable(_streams));
     final addr = _session.address;
@@ -553,16 +649,20 @@ class LibtorrentFlutter {
     return true;
   }
 
-  /// Has the small file [fileIndex] of torrent [torrentId] (a subtitle
+  /// Has the small files [fileIndexes] of torrent [torrentId] (subtitles
   /// beside the video) downloaded into its save path, without disturbing
-  /// what's streaming. Asks again each call: true once it's all on disk,
-  /// false while it's on its way, null when it can't be (unknown torrent or
-  /// file, or a native library that predates the call).
-  bool? fetchFile(int torrentId, int fileIndex) {
-    final fn = _b.fetchFile;
-    if (fn == null) return null;
-    final r = fn(_session, torrentId, fileIndex);
-    return r < 0 ? null : r == 1;
+  /// what's streaming. Asks again each call, off the UI thread; for each, in
+  /// order: true once it's all on disk, false while it's on its way, null
+  /// when it can't be (unknown torrent or file, or a native library that
+  /// predates the call).
+  Future<List<bool?>> fetchFiles(int torrentId, List<int> fileIndexes) async {
+    if (_b.fetchFile == null || _disposed) {
+      return List.filled(fileIndexes.length, null);
+    }
+    final addr = _session.address;
+    final got = await _inBackground(
+        () => _nativeFetchFiles(addr, torrentId, fileIndexes));
+    return [for (final r in got) r < 0 ? null : r == 1];
   }
 
   // ─── Engine Configuration — port of settings/btsets.go + btserver.go ───────
@@ -634,84 +734,85 @@ class LibtorrentFlutter {
   // ─── Polling ──────────────────────────────────────────────────────────────
 
   void _startPolling(Duration interval) {
+    _statusReader = BackgroundReader(_statusReading(_session.address));
     _pollTimer = Timer.periodic(interval, (_) => _poll());
   }
 
-  void _poll() {
-    _pollTorrents();
-    _pollStreams();
+  // Asks the engine off the UI thread: every status waits for the engine's
+  // network thread, which can be busy for seconds (see BackgroundReader).
+  late final BackgroundReader<_EngineStatus> _statusReader;
+  bool _polling = false;
+  bool _disposed = false;
+
+  // Torrents and streams let go of while a poll's answer is on its way: it
+  // may still have them, from just before, and mustn't bring them back.
+  final Set<int> _goneTorrents = {};
+  final Set<int> _goneStreams = {};
+
+  Future<void> _poll() async {
+    // The last answer's still on its way (the engine's busy): this one's
+    // skipped, and what's known stays as it was.
+    if (_polling || _disposed) return;
+    _polling = true;
+    _goneTorrents
+      ..clear()
+      ..addAll(_releasing);
+    _goneStreams
+      ..clear()
+      ..addAll(_stopping);
+    try {
+      final status = await _statusReader.read();
+      if (status == null || _disposed) return;
+      _applyTorrents(status.torrents);
+      _applyStreams(status.streams);
+    } finally {
+      _polling = false;
+    }
   }
 
-  // One status buffer kept between polls (it was ~1.9 MB calloc'd every
-  // 600 ms); grown when there are more torrents, freed on dispose.
-  Pointer<LtTorrentStatus> _statusBuf = nullptr;
-  int _statusCap = 0;
-
-  void _pollTorrents() {
-    final count = _b.getTorrentCount(_session);
-    if (count > _statusCap) {
-      if (_statusBuf != nullptr) calloc.free(_statusBuf);
-      _statusCap = count + 8;
-      _statusBuf = calloc<LtTorrentStatus>(_statusCap);
-    }
-    final buf = _statusBuf;
-    if (buf == nullptr) {
-      // No torrents (yet): everything known is stale.
-      if (_torrents.isNotEmpty) {
-        _torrents.clear();
-        _torrentsCtrl.add(Map.unmodifiable(_torrents));
+  void _applyTorrents(List<TorrentInfo> all) {
+    bool changed = false;
+    final seen = <int>{};
+    for (final info in all) {
+      seen.add(info.id);
+      if (_releasing.contains(info.id) || _goneTorrents.contains(info.id)) {
+        continue;
       }
-      return;
-    }
-    {
-      final n = _b.getAllStatuses(_session, buf, _statusCap);
-      bool changed = false;
-      final seen = <int>{};
-
-      for (var i = 0; i < n; i++) {
-        final info = _toTorrentInfo(buf[i]);
-        seen.add(info.id);
-        if (_releasing.contains(info.id)) continue;
-        final old = _torrents[info.id];
-        if (old == null || _changed(old, info)) {
-          _torrents[info.id] = info;
-          changed = true;
-        }
-      }
-      final stale = _torrents.keys.where((k) => !seen.contains(k)).toList();
-      for (final k in stale) {
-        _torrents.remove(k);
+      final old = _torrents[info.id];
+      if (old == null || _changed(old, info)) {
+        _torrents[info.id] = info;
         changed = true;
       }
-      if (changed) _torrentsCtrl.add(Map.unmodifiable(_torrents));
     }
+    final stale = _torrents.keys.where((k) => !seen.contains(k)).toList();
+    for (final k in stale) {
+      _torrents.remove(k);
+      changed = true;
+    }
+    if (changed) _torrentsCtrl.add(Map.unmodifiable(_torrents));
   }
 
-  void _pollStreams() {
-    if (_streams.isEmpty) return;
-    final buf = calloc<LtStreamStatus>(_maxStreams);
-    try {
-      final n = _b.getAllStreamStatuses(_session, buf, _maxStreams);
-      bool changed = false;
-      for (var i = 0; i < n; i++) {
-        final info = _toStreamInfo(buf[i]);
-        if (_stopping.contains(info.id)) continue;
-        final old  = _streams[info.id];
-        if (old == null ||
-            old.streamState != info.streamState ||
-            old.bufferPieces != info.bufferPieces ||
-            old.readHead    != info.readHead ||
-            old.activePeers != info.activePeers) {
-          _streams[info.id] = info;
-          changed = true;
-        }
-        if (!info.isActive) {
-          _streams.remove(info.id);
-          changed = true;
-        }
+  void _applyStreams(List<StreamInfo> all) {
+    bool changed = false;
+    for (final info in all) {
+      if (_stopping.contains(info.id) || _goneStreams.contains(info.id)) {
+        continue;
       }
-      if (changed) _streamsCtrl.add(Map.unmodifiable(_streams));
-    } finally { calloc.free(buf); }
+      final old  = _streams[info.id];
+      if (old == null ||
+          old.streamState != info.streamState ||
+          old.bufferPieces != info.bufferPieces ||
+          old.readHead    != info.readHead ||
+          old.activePeers != info.activePeers) {
+        _streams[info.id] = info;
+        changed = true;
+      }
+      if (!info.isActive) {
+        _streams.remove(info.id);
+        changed = true;
+      }
+    }
+    if (changed) _streamsCtrl.add(Map.unmodifiable(_streams));
   }
 
   bool _changed(TorrentInfo a, TorrentInfo b) =>
@@ -770,16 +871,15 @@ class LibtorrentFlutter {
       }
     }
     _pollTimer?.cancel();
+    _disposed = true;
+    // Let a status being read finish: it uses the session.
+    await _statusReader.close();
+    await Future.wait(_pendingAsks.toList());
     // Let the stops in flight finish, then tear the session down off the UI
     // thread (it can block for seconds).
     await Future.wait(_pendingStops.toList());
     final addr = _session.address;
     await Isolate.run(() => _nativeDestroySession(addr));
-    if (_statusBuf != nullptr) {
-      calloc.free(_statusBuf);
-      _statusBuf = nullptr;
-      _statusCap = 0;
-    }
     await _torrentsCtrl.close();
     await _streamsCtrl.close();
     _instance = null;

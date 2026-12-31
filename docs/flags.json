@@ -8,8 +8,15 @@
   "ios": {
     "min_required_version": "4.3.7"
   },
-  "latest_version": "4.10.8",
+  "latest_version": "4.10.9",
   "release_notes": [
+    {
+      "version": "4.10.9",
+      "notes": [
+        "Subtitles out of time? The sync button now checks them against the part you're watching, so it can find a better fit. It works while paused too.",
+        "The sync button is easier to reach: it's in the player's Subtitles button. On phones, it's in the player's Settings, beside Subtitles."
+      ]
+    },
     {
       "version": "4.10.8",
       "notes": [
@@ -38,12 +45,6 @@
         "Copies of a film with another language's subtitles stuck on the picture are no longer picked.",
         "Fake copies of new films are skipped. A film with no real copy yet now simply says \"Still in cinemas\".",
         "Clearer messages when a quality won't start."
-      ]
-    },
-    {
-      "version": "4.10.4",
-      "notes": [
-        "Episodes that come as two parts in one video no longer treat the second part as end credits, and aren't marked as watched halfway through."
       ]
     }
   ]

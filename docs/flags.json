@@ -1,5 +1,5 @@
 {
-  "min_required_version": "4.10.0",
+  "min_required_version": "5.0.0",
   "update_url": "https://popcorn-organization.github.io/popcorn/",
   "update_required_message": "A new version of Popcorn is available. Update now to keep watching.",
   "maintenance_mode_enabled": false,
@@ -8,8 +8,24 @@
   "ios": {
     "min_required_version": "4.3.7"
   },
-  "latest_version": "4.10.11",
+  "latest_version": "5.0.0",
   "release_notes": [
+    {
+      "version": "5.0.0",
+      "notes": [
+        "Films and episodes can start sooner, above all when few people are sharing them.",
+        "Subtitles no longer get stuck: if one doesn't download within a few seconds, Popcorn moves on to the next.",
+        "Carry on watching straight from the slideshow on Home: titles you've started have a Resume button there.",
+        "Home is ready when you open it, and its slideshow never waits for a picture.",
+        "Top Rated now lists the best-loved films and series, in the order of their IMDb ratings.",
+        "A series' page shows the picture of the season you're watching.",
+        "On phones, Quality, Audio, Subtitles and Video Size each have their own button in the player, and the Quality button shows the quality you're watching.",
+        "Continue Watching cards are easier to read: the episode sits above a full-length progress bar.",
+        "On phones, the clock and icons at the top stay easy to see over bright pictures.",
+        "Good copies of films still in cinemas show up as soon as they exist.",
+        "The update page opens smoothly."
+      ]
+    },
     {
       "version": "4.10.11",
       "notes": [
@@ -43,12 +59,6 @@
         "Films no longer play in another language by mistake: copies dubbed in Polish, Czech, Ukrainian and many more languages are now recognised and left out.",
         "Copies that are really a different film are left out.",
         "The description now shows for every film and series when you pause."
-      ]
-    },
-    {
-      "version": "4.10.7",
-      "notes": [
-        "Goosebumps: The Vanishing now really plays: it was stuck loading."
       ]
     }
   ]

@@ -8,8 +8,15 @@
   "ios": {
     "min_required_version": "4.3.7"
   },
-  "latest_version": "5.0.0",
+  "latest_version": "5.0.1",
   "release_notes": [
+    {
+      "version": "5.0.1",
+      "notes": [
+        "Smoother films on slower laptops, where they could stutter or flash black: Popcorn now sharpens the picture only on computers fast enough for it.",
+        "Subtitles no longer go missing when the connection is busy: Popcorn keeps trying, and says \"Syncing subtitles…\" meanwhile."
+      ]
+    },
     {
       "version": "5.0.0",
       "notes": [
@@ -50,15 +57,6 @@
       "notes": [
         "Subtitles out of time? The sync button now checks them against the part you're watching, so it can find a better fit. It works while paused too.",
         "The sync button is easier to reach: it's in the player's Subtitles button. On phones, it's in the player's Settings, beside Subtitles."
-      ]
-    },
-    {
-      "version": "4.10.8",
-      "notes": [
-        "More subtitles: when a film comes with its own subtitle files, Popcorn now uses them. New films often have subtitles this way first.",
-        "Films no longer play in another language by mistake: copies dubbed in Polish, Czech, Ukrainian and many more languages are now recognised and left out.",
-        "Copies that are really a different film are left out.",
-        "The description now shows for every film and series when you pause."
       ]
     }
   ]

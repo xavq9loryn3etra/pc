@@ -518,7 +518,31 @@ extension _PlayerSubtitles on _PlayerScreenState {
     unawaited(_followBuiltInLines());
   }
 
+  /// The library didn't answer: asked again in a while. One failure used to
+  /// leave the whole film without subtitles, and without a word.
+  void _retrySubtitleList() {
+    _subtitleListRetry?.cancel();
+    _subtitleListTries++;
+    final wait = Duration(seconds: math.min(5 * _subtitleListTries, 60));
+    _subtitleListRetry = Timer(wait, () {
+      if (mounted && !_closing) unawaited(_loadSubtitles());
+    });
+  }
+
+  /// The list is on its way: the note says so if it takes long (see
+  /// _subtitleActivityLabel), unless subtitles are off.
+  Future<void> _noteSubtitleListAwaited() async {
+    final prefs = await SharedPreferences.getInstance();
+    final off =
+        prefs.getString(_PlayerScreenState._subtitleLangPrefKey) == '';
+    if (!mounted) return;
+    final waiting = _isLoadingSubtitles ||
+        (_subtitleListRetry?.isActive ?? false);
+    if (waiting && !off) _updateState(() => _subtitleListAwaited = true);
+  }
+
   Future<void> _loadSubtitles() async {
+    _subtitleListRetry?.cancel();
     final imdbId = await _imdbShow();
     if (imdbId == null || imdbId.isEmpty) {
       print('Subtitle load skipped: No IMDB ID available.');
@@ -527,6 +551,7 @@ extension _PlayerSubtitles on _PlayerScreenState {
 
     if (mounted) {
       _updateState(() => _isLoadingSubtitles = true);
+      unawaited(_noteSubtitleListAwaited());
     }
 
     try {
@@ -546,12 +571,14 @@ extension _PlayerSubtitles on _PlayerScreenState {
           episode: imdbEpisode.$2,
           videoSizeBytes: videoSizeBytes,
           filename: stream.name,
+          orThrow: true,
         );
       } else {
         subs = await SubtitleService().fetchSubtitles(
           imdbId,
           videoSizeBytes: videoSizeBytes,
           filename: stream.name,
+          orThrow: true,
         );
       }
 
@@ -590,7 +617,11 @@ extension _PlayerSubtitles on _PlayerScreenState {
         for (final s in subs)
           if (!exactIds.contains(s.id)) s,
       ];
-      _updateState(() => _isLoadingSubtitles = false);
+      _updateState(() {
+        _isLoadingSubtitles = false;
+        _subtitleListAwaited = false;
+        _subtitleListTries = 0;
+      });
       await _rebuildAvailableSubtitles();
       // (After a switch of copy, its video may have started before the
       // player knew it by name.)
@@ -599,6 +630,7 @@ extension _PlayerSubtitles on _PlayerScreenState {
       print('Error loading subtitles: $e');
       if (mounted) {
         _updateState(() => _isLoadingSubtitles = false);
+        _retrySubtitleList();
       }
     }
   }
@@ -932,7 +964,26 @@ extension _PlayerSubtitles on _PlayerScreenState {
             '(${_isTimed(bestMatch) ? 'timed' : 'better match'})');
       }
       await _selectSubtitle(bestMatch, remember: false);
+    } else if (_subtitleAwaited &&
+        _subtitleGiving != _selectedSubtitle!.id &&
+        !_subtitleDownloads.isAway(_selectedSubtitle!.url)) {
+      // Still the one, but its download had failed, and it's here now (or
+      // can be asked for again): given to the player at last. It was only
+      // given when picked, so it counted as shown, with nothing on screen
+      // and no word why, until another was picked (1 Jan 2027).
+      await _applySubtitleTrackToPlayer(_selectedSubtitle);
     }
+  }
+
+  /// The downloaded subtitles picked aren't in the player yet: still on
+  /// their way, or their download failed and is being tried again.
+  bool get _subtitleAwaited {
+    final track = _selectedSubtitle;
+    return track != null &&
+        !track.isEmbedded &&
+        track.translatedFrom == null &&
+        track.url.isNotEmpty &&
+        _subtitleGiven != track.id;
   }
 
   /// Hearing a dub: English sound on a title not made in English — then
@@ -1189,6 +1240,7 @@ extension _PlayerSubtitles on _PlayerScreenState {
     // (Followed again after, if it's still wanted: _followBuiltInLines.)
     _lineRef = null;
     _lastRefLine = '';
+    if (track?.id != _subtitleGiven) _subtitleGiven = null;
     if (track == null || track.url.isEmpty) {
       await player.setSubtitleTrack(SubtitleTrack.no());
     } else if (track.isEmbedded) {
@@ -1211,19 +1263,28 @@ extension _PlayerSubtitles on _PlayerScreenState {
       // Its retimed copy, when there is one (see _retimeFromReferences).
       var path = _retimedPaths[track.id] ?? _driftPaths[track.id];
       if (path == null) {
+        _subtitleGiving = track.id;
         try {
           path = await _subtitleFileFor(track);
         } catch (e) {
           // Set aside: the next best is being picked (see
           // _onSubtitleDownloadsChanged).
           print('[subtitles] ${track.id} not downloaded: $e');
+          if (_subtitleGiving == track.id) _subtitleGiving = null;
           return;
         }
-        if (!mounted || _selectedSubtitle?.id != track.id) return;
+        if (!mounted || _selectedSubtitle?.id != track.id) {
+          if (_subtitleGiving == track.id) _subtitleGiving = null;
+          return;
+        }
         // (Retimed while it came.)
         path = _retimedPaths[track.id] ?? _driftPaths[track.id] ?? path;
       }
       await _showSubtitleFile(path, track.lang);
+      if (_subtitleGiving == track.id) _subtitleGiving = null;
+      if (mounted && _selectedSubtitle?.id == track.id) {
+        _updateState(() => _subtitleGiven = track.id);
+      }
     }
   }
 
@@ -3133,6 +3194,7 @@ extension _PlayerSubtitles on _PlayerScreenState {
   bool get _subtitlesSyncing =>
       _resyncing != null ||
       _builtInResync != null ||
+      _subtitleAwaited ||
       _subtitleTiming == _SubtitleTiming.checking;
 
   /// The shown subtitles' timing (see _SubtitleTiming).
@@ -3160,8 +3222,14 @@ extension _PlayerSubtitles on _PlayerScreenState {
         (_sinhala?.waitingForScene.value ?? _sinhalaStarting != null)) {
       return 'සිංහල උපසිරැසි සකසමින්…';
     }
+    // (Also while they aren't here yet: the library not answering, or their
+    // download failed and being tried again.)
     return timing == _SubtitleTiming.checking ||
-            timing == _SubtitleTiming.noFit
+            timing == _SubtitleTiming.noFit ||
+            _subtitleAwaited ||
+            (_selectedSubtitle == null &&
+                _subtitleListAwaited &&
+                !_userPickedSubtitleForThisVideo)
         ? 'Syncing subtitles…'
         : null;
   }

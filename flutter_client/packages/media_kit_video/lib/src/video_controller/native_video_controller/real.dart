@@ -97,6 +97,10 @@ class NativeVideoController extends PlatformVideoController {
 
         videoParamsWidth = width;
         videoParamsHeight = height;
+        // Popcorn: the film's own size is put back below, so a size asked for
+        // before no longer holds: asked for again, it was taken as there.
+        this.width = null;
+        this.height = null;
 
         await _channel.invokeMethod(
           'VideoOutputManager.SetSize',

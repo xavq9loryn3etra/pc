@@ -10,6 +10,18 @@ abstract final class SubtitleTest {
 
   static bool get bad => _mode == 'bad';
 
+  /// `late`: the library doesn't answer at first, as on a connection the
+  /// film is filling: no list for 12 s from the first time it's asked for
+  /// one, and no subtitles for 30 s. `latefiles`: only the latter.
+  static void failIfLate({required bool list}) {
+    if (_mode != 'late' && (list || _mode != 'latefiles')) return;
+    _asked ??= DateTime.now();
+    final since = DateTime.now().difference(_asked!).inSeconds;
+    if (since < (list ? 12 : 30)) throw Exception('late, for testing');
+  }
+
+  static DateTime? _asked;
+
   /// How far [id]'s copy is moved (seconds; later when positive): 3–40 s,
   /// the same each time for the same copy.
   static double shiftFor(String id) {

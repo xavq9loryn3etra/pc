@@ -13,6 +13,11 @@ will notice. Keep each line short and free of technical words.
 - A new **middle or first** number (4.5.x → 4.6.0) is a big update: everyone
   older sees the full-screen update when they open the app.
 
+## 5.0.1
+
+- Smoother films on slower laptops, where they could stutter or flash black: Popcorn now sharpens the picture only on computers fast enough for it.
+- Subtitles no longer go missing when the connection is busy: Popcorn keeps trying, and says "Syncing subtitles…" meanwhile.
+
 ## 5.0.0
 
 - Films and episodes can start sooner, above all when few people are sharing them.

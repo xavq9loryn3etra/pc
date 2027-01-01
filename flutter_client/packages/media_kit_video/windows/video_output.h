@@ -15,8 +15,10 @@
 #include <render.h>
 #include <render_gl.h>
 
+#include <atomic>
 #include <future>
 #include <memory>
+#include <mutex>
 
 #include <flutter/method_channel.h>
 #include <flutter/plugin_registrar_windows.h>
@@ -38,31 +40,24 @@ typedef struct _VideoOutputConfiguration {
         enable_hardware_acceleration(enable_hardware_acceleration) {}
 } VideoOutputConfiguration;
 
+// What Flutter shows, for one size of picture: everything it needs, so it can
+// go on being shown while the next size is made ready.
+struct VideoOutputTexture {
+  int64_t id = 0;
+  int64_t width = 0;
+  int64_t height = 0;
+  std::unique_ptr<flutter::TextureVariant> variant;
+  // H/W
+  std::shared_ptr<SurfaceFrame> frame;
+  FlutterDesktopGpuSurfaceDescriptor surface = {};
+  // S/W
+  std::shared_ptr<uint8_t[]> pixels;
+  FlutterDesktopPixelBuffer buffer = {};
+};
+
 class VideoOutput {
  public:
-  int64_t texture_id() const { return texture_id_; }
-  int64_t width() const {
-    // H/W
-    if (surface_manager_ != nullptr && texture_id_) {
-      return surface_manager_->width();
-    }
-    // S/W
-    if (pixel_buffer_ != nullptr && texture_id_) {
-      return pixel_buffer_textures_.at(texture_id_)->width;
-    }
-    return width_.value_or(1);
-  }
-  int64_t height() const {
-    // H/W
-    if (surface_manager_ != nullptr && texture_id_) {
-      return surface_manager_->height();
-    }
-    // S/W
-    if (pixel_buffer_ != nullptr && texture_id_) {
-      return pixel_buffer_textures_.at(texture_id_)->height;
-    }
-    return height_.value_or(1);
-  }
+  int64_t texture_id() const { return shown_ ? shown_->id : 0; }
 
   VideoOutput(int64_t handle,
               VideoOutputConfiguration configuration,
@@ -76,6 +71,15 @@ class VideoOutput {
 
   void SetSize(std::optional<int64_t> width, std::optional<int64_t> height);
 
+  // Popcorn: how long frames took to draw since last asked, in microseconds
+  // (the graphics chip's work too): how many, in all, and the longest.
+  struct DrawTimes {
+    int64_t frames = 0;
+    int64_t total = 0;
+    int64_t longest = 0;
+  };
+  DrawTimes TakeDrawTimes();
+
  private:
   void NotifyRender();
 
@@ -84,6 +88,9 @@ class VideoOutput {
   void CheckAndResize();
 
   void Resize(int64_t required_width, int64_t required_height);
+
+  // Flutter's done with |texture|: freed once its thread has let go of it.
+  void Retire(std::shared_ptr<VideoOutputTexture>& texture);
 
   int64_t GetVideoWidth();
 
@@ -95,31 +102,28 @@ class VideoOutput {
 
   mpv_handle* handle_ = nullptr;
   mpv_render_context* render_context_ = nullptr;
-  int64_t texture_id_ = 0;
+  // The size drawn at, and the one before, which stays on screen until the
+  // new one has a frame to show.
+  std::shared_ptr<VideoOutputTexture> shown_;
+  std::shared_ptr<VideoOutputTexture> before_;
+  bool announce_ = false;
+  int frames_since_resize_ = 0;
+  std::mutex draw_times_mutex_ = std::mutex();
+  DrawTimes draw_times_;
   flutter::PluginRegistrarWindows* registrar_ = nullptr;
   ThreadPool* thread_pool_ref_ = nullptr;
   // For preventing any asynchronous operations (primarily texture objects
   // deletion after unregister in |Resize|) access this object after
   // destruction.
-  bool destroyed_ = false;
-
-  std::mutex textures_mutex_ = std::mutex();
-
-  std::unordered_map<int64_t, std::unique_ptr<flutter::TextureVariant>>
-      texture_variants_ = {};
+  std::atomic<bool> destroyed_ = false;
 
   // H/W rendering.
 
   std::unique_ptr<ANGLESurfaceManager> surface_manager_ = nullptr;
-  std::unordered_map<int64_t,
-                     std::unique_ptr<FlutterDesktopGpuSurfaceDescriptor>>
-      textures_ = {};
 
   // S/W rendering.
 
-  std::unique_ptr<uint8_t[]> pixel_buffer_ = nullptr;
-  std::unordered_map<int64_t, std::unique_ptr<FlutterDesktopPixelBuffer>>
-      pixel_buffer_textures_ = {};
+  std::shared_ptr<uint8_t[]> pixel_buffer_ = nullptr;
 
   // Public notifier. This is called when a new texture is registered & texture
   // ID is changed. Only happens when video output resolution changes.

@@ -40,6 +40,10 @@ class VideoOutputManager {
                std::optional<int64_t> width,
                std::optional<int64_t> height);
 
+  // Popcorn: see |VideoOutput::TakeDrawTimes|. Nothing when one is being made
+  // or destroyed: asked on Flutter's main thread, which isn't to wait.
+  VideoOutput::DrawTimes TakeDrawTimes(int64_t handle);
+
   // Destroys the |VideoOutput| with given handle.
   void Dispose(int64_t handle);
 

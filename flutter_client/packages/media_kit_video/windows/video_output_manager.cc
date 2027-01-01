@@ -38,6 +38,15 @@ void VideoOutputManager::SetSize(int64_t handle,
   }).detach();
 }
 
+VideoOutput::DrawTimes VideoOutputManager::TakeDrawTimes(int64_t handle) {
+  std::unique_lock<std::mutex> lock(mutex_, std::try_to_lock);
+  if (!lock.owns_lock() ||
+      video_outputs_.find(handle) == video_outputs_.end()) {
+    return {};
+  }
+  return video_outputs_[handle]->TakeDrawTimes();
+}
+
 void VideoOutputManager::Dispose(int64_t handle) {
   std::thread([=]() {
     std::lock_guard<std::mutex> lock(mutex_);

@@ -86,7 +86,6 @@ extension _PlayerStreaming on _PlayerScreenState {
       if (!mounted || !_isPlaying) return;
       try {
         final shown = await mpv.getProperty('frame-drop-count');
-        await _picture?.check(mpv, int.tryParse(shown) ?? 0);
         final decoder = await mpv.getProperty('decoder-frame-drop-count');
         final late = await mpv.getProperty('vo-delayed-frame-count');
         print('[video] dropped: output $shown, decoder $decoder, '
@@ -1146,6 +1145,8 @@ extension _PlayerStreaming on _PlayerScreenState {
         .resumeStreamAt(streamId ?? _streamId, startShare);
 
     // Paused by the viewer: opened paused, and it stays so when ready.
+    // (A new file in the player: the subtitles it was given are gone.)
+    _subtitleGiven = null;
     await player.open(Media(url), play: !_heldByViewer);
     await _applySubtitleTimingToMpv();
     if (_selectedSubtitle != null) {

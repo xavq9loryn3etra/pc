@@ -93,6 +93,9 @@ class SubtitleService {
   ///
   /// With [videoHash] (see [videoFingerprint]), subtitles made for this
   /// very file are found too ([SubtitleTrackData.matchesFile]).
+  ///
+  /// The library not answering gives an empty list, as if it had none; with
+  /// [orThrow], it throws, for it to be asked again.
   Future<List<SubtitleTrackData>> fetchSubtitles(
     String imdbId, {
     int? season,
@@ -100,6 +103,7 @@ class SubtitleService {
     int? videoSizeBytes,
     String? filename,
     String? videoHash,
+    bool orThrow = false,
   }) async {
     try {
       final extraParts = <String>[
@@ -119,7 +123,11 @@ class SubtitleService {
             'https://opensubtitles-v3.strem.io/subtitles/movie/$imdbId$extraPath.json';
       }
 
-      final response = await _dio.get(url);
+      SubtitleTest.failIfLate(list: true);
+      // (Dio waits for ever by itself: on a connection the film was filling,
+      // the list never came, and nothing said so.)
+      final response =
+          await _dio.get(url).timeout(const Duration(seconds: 12));
       if (response.statusCode == 200 && response.data != null) {
         final subtitlesJson = response.data['subtitles'] as List?;
         if (subtitlesJson != null) {
@@ -132,6 +140,7 @@ class SubtitleService {
       return [];
     } catch (e) {
       print('SubtitleService Error: $e');
+      if (orThrow) rethrow;
       return [];
     }
   }

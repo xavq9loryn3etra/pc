@@ -457,8 +457,19 @@ class _PlayerScreenState extends State<PlayerScreen>
   // Subtitles on the web: downloaded here and given to the player as files
   // (_subtitleFiles, by address), never by their address (see
   // SubtitleDownloads).
+  // The downloaded subtitles the player has been given and shows (their
+  // id), for the file it's playing: see _subtitleAwaited.
+  String? _subtitleGiven;
+  // ... and the ones being downloaded to give it.
+  String? _subtitleGiving;
+  // The subtitle list on its way, and asked for again when it couldn't be
+  // had (see _retrySubtitleList).
+  Timer? _subtitleListRetry;
+  bool _subtitleListAwaited = false;
+  int _subtitleListTries = 0;
   late final SubtitleDownloads _subtitleDownloads = SubtitleDownloads(
     fetch: (url) async {
+      SubtitleTest.failIfLate(list: false);
       final response = await _subtitleDio.get<String>(url,
           options: Options(responseType: ResponseType.plain));
       return response.data ?? '';
@@ -1104,6 +1115,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     WidgetsBinding.instance.removeObserver(this);
     _discardRetimedFiles();
     _discardSubtitleFiles();
+    _subtitleListRetry?.cancel();
     _subtitleDownloads.dispose();
     _stopSinhala();
     WakelockPlus.disable();

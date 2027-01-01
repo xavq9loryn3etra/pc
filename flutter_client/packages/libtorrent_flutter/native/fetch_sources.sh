@@ -15,6 +15,11 @@ git clone --quiet --depth 1 --branch "$LIBTORRENT_VERSION" \
   --recurse-submodules --shallow-submodules \
   https://github.com/arvidn/libtorrent.git "$WORK_DIR/libtorrent"
 
+# Popcorn's own changes to libtorrent (see the comments in each patch).
+for patch in "$(cd "$(dirname "$0")" && pwd)"/patches/*.patch; do
+  git -C "$WORK_DIR/libtorrent" apply --ignore-whitespace "$patch"
+done
+
 boost_dir="boost_${BOOST_VERSION//./_}"
 curl -fsSL "https://archives.boost.io/release/${BOOST_VERSION}/source/${boost_dir}.tar.gz" \
   | tar xz -C "$WORK_DIR" "${boost_dir}/boost"

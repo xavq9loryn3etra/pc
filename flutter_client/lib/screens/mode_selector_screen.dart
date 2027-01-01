@@ -4,12 +4,14 @@ import 'package:flutter/material.dart';
 
 import '../enums/app_mode.dart';
 import '../services/app_mode_service.dart';
+import '../services/slide_pictures.dart';
 import '../services/trending_service.dart';
 import '../services/visual_effects_service.dart';
 import '../widgets/glass_blur.dart';
 import '../widgets/glass_probe.dart';
 import '../widgets/floating_bottom_nav_bar.dart';
 import '../widgets/mode_switch_row.dart';
+import 'home_screen.dart';
 import 'main_screen.dart';
 
 /// Start screen: a full-bleed, slowly zooming slideshow of the top three
@@ -28,12 +30,12 @@ class _ModeSelectorScreenState extends State<ModeSelectorScreen> {
 
   late final AppMode _mode = AppModeService().currentMode.value;
 
-  // The list being cycled through, and the position in it.
-  List<TrendingItem> _queue = [];
-  int _queueIndex = 0;
-  // A fresh list that arrived while a cached one was showing; swapped in at
-  // the next slide change rather than cutting the current slide short.
-  List<TrendingItem>? _pending;
+  // The slides: this week's once their list is in, each in its place as
+  // soon as its pictures are on the device, one of last time's there until
+  // then (owner, 1 Jan 2027: the slideshow never waits for a picture).
+  // Before the list: last time's.
+  SlideSlots<TrendingItem>? _slots;
+  int _at = -1; // the place on screen
 
   // What's on screen (null until the first image has loaded), and a
   // counter that gives every slide its own key.
@@ -53,24 +55,89 @@ class _ModeSelectorScreenState extends State<ModeSelectorScreen> {
     super.dispose();
   }
 
-  // The slides shown last time (on the device): gone back to when a new
-  // one won't load (a slow connection), rather than sitting on one slide.
-  List<TrendingItem> _fallback = const [];
+  static SlideSlots<TrendingItem> _slotsFor(List<TrendingItem> items) =>
+      SlideSlots(items, (i) => i.title);
 
   Future<void> _load() async {
     final service = TrendingService();
     final starting = await service.startingSlides(_mode);
     if (!mounted) return;
-    _fallback = await service.shown(_mode);
+    final shown = await service.shown(_mode);
+    final here = <TrendingItem>[];
+    for (final item in shown) {
+      if (!mounted) return;
+      if (await SlidePictures.instance.onDevice(_picturesOf(item))) {
+        here.add(item);
+      }
+    }
     if (!mounted) return;
-    if (starting.isNotEmpty) await _show(starting, 0);
+    if (here.isNotEmpty) {
+      _slots = _slotsFor(here)..fill(here);
+      await _show(0);
+    } else if (starting.isNotEmpty) {
+      // A first launch: nothing kept to show meanwhile.
+      _slots = _slotsFor(starting);
+      unawaited(_download(_slots!));
+    }
+    if (!mounted) return;
+    unawaited(_readyHomes());
 
     final fresh = await service.fetch(_mode);
-    if (!mounted || fresh.isEmpty) return;
-    if (_queue.isEmpty) {
-      await _show(fresh, 0);
-    } else {
-      _pending = fresh;
+    if (!mounted || fresh.isEmpty || identical(fresh, _slots?.targets)) return;
+    final before = _slots;
+    final slots = _slotsFor(fresh)
+      ..fill([
+        ...here,
+        if (before != null)
+          for (final i in before.filled) before[i]!,
+      ]);
+    _slots = slots;
+    // Carry on from whatever's on screen: the new list usually starts with
+    // the same title, which would repeat it.
+    _at = [
+      for (var i = 0; i < slots.length; i++) slots[i]?.title,
+    ].indexOf(_current?.title);
+    _prepareNext();
+    await _download(slots);
+  }
+
+  /// Gets [slots]' own pictures onto the device, one title after another;
+  /// each takes its place for the next time round. Any that fail are tried
+  /// again a little later.
+  Future<void> _download(SlideSlots<TrendingItem> slots) async {
+    while (true) {
+      for (var i = 0; i < slots.length; i++) {
+        if (slots.hasOwn(i)) continue;
+        final item = slots.targets[i];
+        final here =
+            await SlidePictures.instance.download(_picturesOf(item));
+        if (!mounted || !identical(slots, _slots)) return;
+        if (!here) continue;
+        slots.arrive(i, item);
+        // Nothing on screen yet, or nothing to go on to: straight away.
+        if (_current == null) await _show(i);
+        if (!mounted || !identical(slots, _slots)) return;
+        _prepareNext();
+      }
+      if ([for (var i = 0; i < slots.length; i++) slots.hasOwn(i)]
+          .every((own) => own)) {
+        return;
+      }
+      await Future<void>.delayed(_slideDuration);
+      if (!mounted || !identical(slots, _slots)) return;
+    }
+  }
+
+  /// Gets the homes ready while this screen's up, so the one picked opens
+  /// filled in: the last opened mode's first, with its pictures, then the
+  /// other's lists (its pictures only if it's opened, to spare mobile data).
+  /// A moment after the first slide, which comes first.
+  Future<void> _readyHomes() async {
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    for (final mode in {_mode, ...AppModeService.modes}) {
+      if (!mounted) return;
+      if (!mode.isVideo) continue;
+      await MovieHomeScreen.preload(context, mode, pictures: mode == _mode);
     }
   }
 
@@ -87,13 +154,17 @@ class _ModeSelectorScreenState extends State<ModeSelectorScreen> {
 
   ImageProvider _logoFor(String url) => _titleLogo(context, url);
 
-  /// Shows [items][index] once its image has loaded (skipping it if it
-  /// fails), then schedules the next slide.
-  Future<void> _show(List<TrendingItem> items, int index) async {
-    _timer?.cancel();
-    _queue = items;
-    _queueIndex = index;
-    final item = items[index];
+  List<String> _picturesOf(TrendingItem item) {
+    final size = MediaQuery.sizeOf(context);
+    return [
+      item.imageFor(wide: size.width > size.height),
+      if (item.logoUrl != null) item.logoUrl!,
+    ];
+  }
+
+  /// Decodes [item]'s pictures (on the device already). False if its
+  /// picture can't be.
+  Future<bool> _decode(TrendingItem item) async {
     var loaded = true;
     try {
       await Future.wait([
@@ -104,55 +175,51 @@ class _ModeSelectorScreenState extends State<ModeSelectorScreen> {
         // A logo that fails to load just falls back to the text title.
         if (item.logoUrl != null)
           precacheImage(_logoFor(item.logoUrl!), context, onError: (_, __) {}),
-        // Full-size pictures: a little longer to arrive.
       ]).timeout(const Duration(seconds: 12));
     } catch (_) {
       loaded = false;
     }
+    return loaded;
+  }
+
+  /// Shows the slide at [place], then the next one when its time's up.
+  Future<void> _show(int place) async {
+    _timer?.cancel();
+    final slots = _slots!;
+    final item = slots[place]!;
+    final loaded = await _decode(item);
     if (!mounted) return;
     if (loaded) {
       setState(() {
-        _current = items[index];
+        _current = item;
         _slide++;
       });
-      // On the device now: shown at once next time.
-      unawaited(TrendingService().markShown(_mode, items[index]));
-      _preload(items[(index + 1) % items.length]);
-    } else if (!identical(items, _fallback) && _fallback.isNotEmpty) {
-      // A new slide that won't load (a slow connection): carry on with
-      // last time's, which are on the device.
-      _pending = null;
-      final at = _fallback.indexWhere((i) => i.imageUrl == _current?.imageUrl);
-      _timer = Timer(
-          Duration.zero, () => _show(_fallback, (at + 1) % _fallback.length));
-      return;
+      // Shown at once next time. (Not one filling in: it's one of those
+      // already, and not this week's.)
+      if (slots.hasOwn(place)) {
+        unawaited(TrendingService().markShown(_mode, item));
+      }
     }
-    _timer = Timer(loaded ? _slideDuration : Duration.zero, _next);
+    // (This week's list came in meanwhile: it has its own place.)
+    if (identical(slots, _slots)) _at = place;
+    _prepareNext();
+    _timer = Timer(loaded ? _slideDuration : const Duration(seconds: 1), _next);
   }
 
-  /// Starts loading [item]'s pictures now, while the slide before it shows:
-  /// fetched only when it was due, a slow one left the slide before it at
-  /// the end of its zoom, still, until it arrived.
-  void _preload(TrendingItem item) {
-    if (!mounted) return;
-    precacheImage(_imageFor(item), context, onError: (_, __) {});
-    precacheImage(_blurredImageFor(item), context, onError: (_, __) {});
-    if (item.logoUrl != null) {
-      precacheImage(_logoFor(item.logoUrl!), context, onError: (_, __) {});
-    }
+  /// Decodes the next slide now, while this one shows, so it's there the
+  /// moment it's due.
+  void _prepareNext() {
+    final next = _slots?.next(_at, current: _current);
+    if (next != null && mounted) _decode(_slots![next]!);
   }
 
   void _next() {
-    final pending = _pending;
-    _pending = null;
-    if (pending != null) {
-      // Carry on from whatever's on screen — the fresh list usually starts
-      // with the same title the cached one did, which would repeat it.
-      final current = pending.indexWhere((i) =>
-          i.imageUrl == _current?.imageUrl || i.title == _current?.title);
-      _show(pending, (current + 1) % pending.length);
-    } else if (_queue.isNotEmpty) {
-      _show(_queue, (_queueIndex + 1) % _queue.length);
+    final next = _slots?.next(_at, current: _current);
+    if (next != null) {
+      _show(next);
+    } else {
+      // Only this one on the device so far: it stays until there's another.
+      _timer = Timer(const Duration(seconds: 1), _next);
     }
   }
 

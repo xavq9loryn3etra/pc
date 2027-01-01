@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 
 import '../models/movie.dart';
 import '../services/movie_tab_service.dart';
+import '../services/quick_play_state.dart';
+import '../services/slide_pictures.dart';
 import '../services/tmdb_service.dart';
 import '../services/tv_device.dart';
 import 'floating_bottom_nav_bar.dart' show BottomNavTab, isComputer;
@@ -45,15 +47,38 @@ class HeroSlide {
 /// app's in the background (on a computer, minimized: not just another
 /// window selected), a title's open beside the home, or [paused].
 ///
-/// Each slide's details (logo, genres, trailer) load in the background,
-/// and its pictures ([precache]) a slide ahead; the slideshow waits a
-/// moment for them rather than showing a slide half drawn.
+/// A title's slide is shown only once its details (logo, genres, trailer)
+/// and [pictures] are on the device (owner, 1 Jan 2027). They download in
+/// the background; until then its place shows a title downloaded earlier
+/// ([standIns]) that isn't in the slideshow, or is passed over if there's
+/// none. A title that arrives takes its place while that's out of view, so
+/// it's there the next time round. See [SlideSlots].
 ///
 /// [layout] places the pieces: the picture strip, the slides' content
 /// (which also takes the swipes: give it the hero's whole area) and the
 /// dots.
 class HeroCarousel extends StatefulWidget {
   final List<Movie> movies;
+
+  /// Titles whose slides were on the device earlier, latest first.
+  final List<Movie> standIns;
+
+  /// What the first place opens with, if not its own title (its pictures
+  /// aren't here yet).
+  final Movie? opening;
+
+  /// The pictures [movie]'s slide draws.
+  final List<String> Function(BuildContext context, Movie movie) pictures;
+
+  /// [movie]'s slide is on the device.
+  final void Function(Movie movie)? onDownloaded;
+
+  /// [movie]'s slide is the one in view.
+  final void Function(Movie movie)? onShowing;
+
+  /// A title with its details, or null if they couldn't be loaded.
+  final Future<Movie?> Function(Movie movie)? details;
+
   final Widget Function(BuildContext context, Movie movie) background;
   final Widget Function(BuildContext context, Movie movie, HeroSlide slide)
       content;
@@ -68,6 +93,12 @@ class HeroCarousel extends StatefulWidget {
   const HeroCarousel({
     super.key,
     required this.movies,
+    this.standIns = const [],
+    this.opening,
+    required this.pictures,
+    this.onDownloaded,
+    this.onShowing,
+    this.details,
     required this.background,
     required this.content,
     required this.precache,
@@ -98,14 +129,22 @@ class _HeroCarouselState extends State<HeroCarousel>
   static const _slideDuration = Duration(milliseconds: 800);
   static const _slideCurve = Curves.easeInOutCubic;
 
-  /// Longest the slideshow waits for the next slide's details and pictures
-  /// before moving on regardless.
+  /// Longest the slideshow waits for the next slide's pictures (on the
+  /// device already) to be decoded before moving on regardless.
   static const _maxWaitForNext = Duration(seconds: 3);
 
-  // The slides are an endless PageView, starting far enough in to swipe
-  // back from the first; slide = page % count.
-  late int _origin;
-  late PageController _pages;
+  // The slides are an endless PageView, opening far enough in to swipe
+  // back from the first. Its pages run through the places with something
+  // to show ([_order]), the first of them at page [_origin]: moved as
+  // places fill, so the page in view keeps its slide (see _place).
+  static const _openPage = 10000;
+  int _origin = _openPage;
+  late final PageController _pages = PageController(initialPage: _openPage);
+
+  late SlideSlots<Movie> _slots;
+  List<int> _order = const [0];
+  // Titles on the device waiting for their place to be out of view.
+  final Map<int, Movie> _arrived = {};
 
   late final AnimationController _progress =
       AnimationController(vsync: this, duration: _dwell)
@@ -113,14 +152,15 @@ class _HeroCarouselState extends State<HeroCarousel>
           if (status == AnimationStatus.completed) _advance();
         });
 
-  // Each slide's details once loaded, and the loads (and pre-decodes)
-  // under way, by slide.
-  final Map<int, Movie> _details = {};
-  final Map<int, Future<Movie?>> _loads = {};
-  final Map<int, Future<void>> _readies = {};
+  // The pictures decoded (or being) for each place, and for which title.
+  final Map<int, (Movie, Future<void>)> _readies = {};
   final Map<int, FocusNode> _focus = {};
+  bool _downloading = false;
+  // Counts the lists shown: work begun for an old one is dropped.
+  int _list = 0;
 
   int _slide = 0; // the slide in view, for the dots
+  int _left = -1; // the one in view before it
   bool _moved = false;
 
   int _pointers = 0;
@@ -133,12 +173,14 @@ class _HeroCarouselState extends State<HeroCarousel>
   bool _focusInside = false;
   ValueListenable<TickerModeData>? _tickerMode;
 
-  int get _count => widget.movies.length;
-  Movie _movie(int slide) => _details[slide] ?? widget.movies[slide];
+  /// How many slides there are to go through now.
+  int get _count => _order.length;
+  int _slideAt(int page) => _order[(page - _origin) % _count];
+  Movie _movie(int slide) => _slots[slide] ?? widget.movies[slide];
 
   int get _page => _pages.hasClients && _pages.position.hasContentDimensions
       ? _pages.page!.round()
-      : _origin;
+      : _openPage;
 
   bool get _blocked =>
       _count < 2 ||
@@ -149,6 +191,9 @@ class _HeroCarouselState extends State<HeroCarousel>
       !_tickerOn ||
       _scrolledAway ||
       MovieTabService().columnPages.value > 0 ||
+      // A title starting (its slide's Resume, say): its loading ring stays
+      // in view.
+      quickPlayStarting.value != null ||
       // A weak TV: held while another tab's open in the column beside it
       // too (Search, My List…), so it isn't loading the next slide's big
       // pictures while that tab's are scrolled (see TvDevice.isLowMemory).
@@ -158,16 +203,37 @@ class _HeroCarouselState extends State<HeroCarousel>
   @override
   void initState() {
     super.initState();
-    _origin = _count * 1000;
-    _pages = PageController(initialPage: _origin);
+    _newSlots(opening: widget.opening);
     WidgetsBinding.instance.addObserver(this);
     widget.scrollController?.addListener(_onScroll);
     MovieTabService().columnPages.addListener(_sync);
     MovieTabService().currentTab.addListener(_sync);
-    // After the page's first busy moments: the rest of the slides'
-    // details, one at a time, and the next slide's pictures.
-    Future.delayed(const Duration(seconds: 1), _loadAll);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _sync());
+    quickPlayStarting.addListener(_sync);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _tellShowing();
+      _sync();
+      _fill();
+    });
+  }
+
+  Movie? _told;
+  void _tellShowing() {
+    if (!mounted || widget.movies.isEmpty) return;
+    final movie = _movie(_slide);
+    if (identical(movie, _told)) return;
+    _told = movie;
+    widget.onShowing?.call(movie);
+  }
+
+  void _newSlots({Movie? opening}) {
+    _list++;
+    _slots = SlideSlots(widget.movies, (m) => m.storageKey);
+    if (widget.movies.isNotEmpty) {
+      _slots.standIn(0, opening ?? widget.movies.first);
+    }
+    _order = const [0];
+    _arrived.clear();
+    _readies.clear();
   }
 
   @override
@@ -188,20 +254,19 @@ class _HeroCarouselState extends State<HeroCarousel>
     }
     final sameMovies = old.movies.length == widget.movies.length &&
         [
-          for (var i = 0; i < _count; i++)
+          for (var i = 0; i < widget.movies.length; i++)
             old.movies[i].id == widget.movies[i].id
         ].every((same) => same);
     if (!sameMovies) {
       // A new list (rare: the home reloaded): back to its first slide.
-      _details.clear();
-      _loads.clear();
-      _readies.clear();
+      _newSlots();
       _slide = 0;
+      _left = -1;
       _moved = false;
-      _origin = _count * 1000;
-      if (_pages.hasClients) _pages.jumpToPage(_origin);
+      _origin = _openPage;
+      if (_pages.hasClients) _pages.jumpToPage(_openPage);
       _progress.value = 0;
-      Future.microtask(_loadAll);
+      Future.microtask(_fill);
     }
     _sync();
   }
@@ -212,7 +277,9 @@ class _HeroCarouselState extends State<HeroCarousel>
     widget.scrollController?.removeListener(_onScroll);
     MovieTabService().columnPages.removeListener(_sync);
     MovieTabService().currentTab.removeListener(_sync);
+    quickPlayStarting.removeListener(_sync);
     _tickerMode?.removeListener(_onTickerMode);
+    _retry?.cancel();
     _progress.dispose();
     _pages.dispose();
     for (final node in _focus.values) {
@@ -230,11 +297,13 @@ class _HeroCarouselState extends State<HeroCarousel>
     _foreground = state == AppLifecycleState.resumed ||
         (desktop && state == AppLifecycleState.inactive);
     _sync();
+    _downloadMissing();
   }
 
   void _onTickerMode() {
     _tickerOn = _tickerMode?.value.enabled ?? true;
     _sync();
+    _downloadMissing();
   }
 
   void _onScroll() {
@@ -262,44 +331,137 @@ class _HeroCarouselState extends State<HeroCarousel>
   FocusNode _focusFor(int slide) =>
       _focus.putIfAbsent(slide, () => FocusNode(debugLabel: 'Hero $slide'));
 
-  Future<Movie?> _detailsFor(int slide) => _loads[slide] ??= () async {
-        final basic = widget.movies[slide];
-        Movie? movie;
-        try {
-          movie = await TMDBService().prefetchDetails(basic.id, type: basic.type);
-        } catch (_) {}
-        if (movie != null && mounted && slide < _count) {
-          final loaded = movie;
-          setState(() => _details[slide] = loaded);
-        } else if (movie == null) {
-          // Failed (a connection blip): forget it, so it's asked again
-          // when the slide comes up next (see _advance, _onPageChanged).
-          // Kept, a slide whose one load failed showed its plain text
-          // title instead of its logo until the app restarted (Street
-          // Fighter, 3 Dec 2026).
-          _loads.remove(slide);
-        }
-        return movie;
-      }();
+  /// Fills the places from what's on the device already, then sets about
+  /// downloading the rest.
+  Future<void> _fill() async {
+    if (!mounted) return;
+    final list = _list;
+    final urls = [
+      for (final movie in widget.standIns) widget.pictures(context, movie),
+    ];
+    final here = await Future.wait(
+        [for (final u in urls) SlidePictures.instance.onDevice(u)]);
+    if (!mounted || list != _list) return;
+    _slots.fill([
+      for (var i = 0; i < here.length; i++)
+        if (here[i]) widget.standIns[i],
+    ]);
+    _place();
+    // After the page's first busy moments.
+    await Future<void>.delayed(const Duration(seconds: 1));
+    if (!mounted || list != _list) return;
+    _filled = list;
+    _readyAround();
+    _sync();
+    _downloadMissing();
+  }
 
-  /// [slide]'s details loaded and its pictures decoded.
-  Future<void> _ready(int slide) => _readies[slide] ??= () async {
-        final movie = await _detailsFor(slide);
-        // Its details failed: get it ready again next time (_detailsFor).
-        if (movie == null) _readies.remove(slide);
-        if (!mounted) return;
-        await widget.precache(context, movie ?? widget.movies[slide]);
-      }()
-          .catchError((_) {});
+  int _filled = 0; // the last list _fill is done with
 
-  Future<void> _loadAll() async {
-    if (!mounted || _count < 2) return;
-    _ready(1);
-    _ready(_count - 1);
-    for (var slide = 2; slide < _count - 1; slide++) {
-      if (!mounted) return;
-      await _detailsFor(slide);
+  /// Downloads the titles that aren't on the device, two at a time, the
+  /// ones coming up first. Not while the page is covered or the app's in
+  /// the background (a film may be playing). Any that fail are tried again
+  /// a slide's time later.
+  Future<void> _downloadMissing() async {
+    if (_downloading || _filled != _list || !_tickerOn || !_foreground) return;
+    final list = _list;
+    final n = widget.movies.length;
+    final missing = [
+      for (var k = 1; k <= n; k++)
+        if (!_slots.hasOwn((_slide + k) % n) &&
+            !_arrived.containsKey((_slide + k) % n))
+          (_slide + k) % n,
+    ].iterator;
+    _downloading = true;
+    Future<void> worker() async {
+      while (mounted &&
+          list == _list &&
+          _tickerOn &&
+          _foreground &&
+          missing.moveNext()) {
+        await _download(missing.current, list);
+      }
     }
+
+    _retry?.cancel();
+    await Future.wait([worker(), worker()]);
+    _downloading = false;
+    if (!mounted) return;
+    final left = [
+      for (var i = 0; i < n; i++)
+        if (!_slots.hasOwn(i) && !_arrived.containsKey(i)) i,
+    ];
+    if (left.isNotEmpty) _retry = Timer(_dwell, _downloadMissing);
+  }
+
+  Timer? _retry;
+
+  Future<void> _download(int slide, int list) async {
+    final basic = widget.movies[slide];
+    Movie? movie;
+    try {
+      movie = await (widget.details?.call(basic) ??
+          TMDBService().prefetchDetails(basic.id, type: basic.type));
+    } catch (_) {}
+    // Without its details a slide has its plain title for a logo (Street
+    // Fighter, 3 Dec 2026): not ready.
+    if (movie == null || !mounted || list != _list) return;
+    final here =
+        await SlidePictures.instance.download(widget.pictures(context, movie));
+    if (!here || !mounted || list != _list) return;
+    widget.onDownloaded?.call(movie);
+    _arrived[slide] = movie;
+    _place();
+  }
+
+  /// Puts the titles that have arrived in their places, unseen: not in the
+  /// one in view, nor the one just left (swiped back to, it would be
+  /// another title), nor while the slides are moving.
+  void _place() {
+    if (!mounted || _sliding || _dragging || _pointers > 0) return;
+    if (_pages.hasClients &&
+        _pages.position.hasContentDimensions &&
+        (_pages.page! - _page).abs() > 0.001) {
+      return;
+    }
+    for (final slide in _arrived.keys.toList()) {
+      final there = _slots[slide];
+      final movie = _arrived[slide]!;
+      if (there != null && !identical(there, movie)) {
+        if (slide == _slide) continue;
+        if (slide == _left && _count > 2 && there.storageKey != movie.storageKey) {
+          continue;
+        }
+      }
+      _slots.arrive(slide, movie);
+      _arrived.remove(slide);
+    }
+    final order = _slots.filled;
+    if (order.isEmpty) return;
+    setState(() {
+      _order = order;
+      _origin = _page - math.max(0, order.indexOf(_slide));
+    });
+    _tellShowing();
+    _readyAround();
+    _sync();
+  }
+
+  /// [slide]'s pictures decoded.
+  Future<void> _ready(int slide) {
+    final movie = _movie(slide);
+    final had = _readies[slide];
+    if (had != null && identical(had.$1, movie)) return had.$2;
+    final ready = widget.precache(context, movie).catchError((_) {});
+    _readies[slide] = (movie, ready);
+    return ready;
+  }
+
+  /// The slides either side of the one in view, for a swipe.
+  void _readyAround() {
+    if (_count < 2 || _filled != _list) return;
+    _ready(_slideAt(_page + 1));
+    _ready(_slideAt(_page - 1));
   }
 
   /// On to the next slide, its time up — once it's ready (or has kept us
@@ -309,7 +471,7 @@ class _HeroCarouselState extends State<HeroCarousel>
     _waiting = true;
     final from = _page;
     try {
-      await _ready((from + 1) % _count).timeout(_maxWaitForNext);
+      await _ready(_slideAt(from + 1)).timeout(_maxWaitForNext);
     } catch (_) {}
     if (!mounted) return;
     _waiting = false;
@@ -324,6 +486,7 @@ class _HeroCarouselState extends State<HeroCarousel>
 
   Future<void> _goTo(int page) async {
     if (!_pages.hasClients) return;
+    final to = _slideAt(page);
     _sliding = true;
     _progress.stop();
     // By slide, not by pixels (as animateToPage does): opening a tab in
@@ -352,18 +515,23 @@ class _HeroCarouselState extends State<HeroCarousel>
     }
     // A TV remote's selection was on this slide's buttons: onto the next's
     // (it's focused once it's built, a frame on).
-    if (_focusInside) _focusFor(page % _count).requestFocus();
+    if (_focusInside) _focusFor(to).requestFocus();
     await moving;
     if (!mounted) return;
     _sliding = false;
     _progress.value = 0;
+    _place();
+    _readyAround();
     _sync();
   }
 
-  void _onDotTap(int slide) {
-    if (slide == _slide || _sliding) return;
+  void _onDotTap(int dot) {
+    if (_sliding) return;
+    // Nothing to show there yet: the next one that has.
+    final slide = _slots[dot] != null ? dot : _slots.next(dot);
+    if (slide == null || slide == _slide) return;
     // The short way round: from the last slide, the first is the next one.
-    var delta = slide - _slide;
+    var delta = _order.indexOf(slide) - _order.indexOf(_slide);
     if (delta > _count / 2) delta -= _count;
     if (delta < -_count / 2) delta += _count;
     _moved = true;
@@ -383,26 +551,23 @@ class _HeroCarouselState extends State<HeroCarousel>
         // Swiped by hand: the slide it landed on gets its full time.
         _progress.value = 0;
       }
-      final slide = _page % _count;
-      _ready((slide + 1) % _count);
-      _ready((slide - 1 + _count) % _count);
+      _place();
+      _readyAround();
       _sync();
     }
     return false;
   }
 
   void _onPageChanged(int page) {
+    final slide = _slideAt(page);
     setState(() {
-      _slide = page % _count;
-      if (page != _origin) _moved = true;
+      if (slide != _slide) _left = _slide;
+      _slide = slide;
+      if (page != _openPage) _moved = true;
     });
+    _tellShowing();
     // The new slide's dot starts empty (it fills from when it lands).
     _progress.value = 0;
-    // Landed on a slide whose details failed earlier: try again now; its
-    // logo and line fill in when they arrive. (The first slide comes with
-    // its details from the home page.)
-    final slide = page % _count;
-    if (slide != 0 && !_details.containsKey(slide)) _detailsFor(slide);
   }
 
   @override
@@ -420,10 +585,12 @@ class _HeroCarouselState extends State<HeroCarousel>
           },
           onPointerUp: (_) {
             _pointers = math.max(0, _pointers - 1);
+            _place();
             _sync();
           },
           onPointerCancel: (_) {
             _pointers = math.max(0, _pointers - 1);
+            _place();
             _sync();
           },
           child: ScrollConfiguration(
@@ -439,14 +606,14 @@ class _HeroCarouselState extends State<HeroCarousel>
               physics: _count < 2 ? const NeverScrollableScrollPhysics() : null,
               onPageChanged: _onPageChanged,
               itemBuilder: (context, page) {
-                final slide = page % _count;
+                final slide = _slideAt(page);
                 return widget.content(
                   context,
                   _movie(slide),
                   HeroSlide(
                     index: slide,
                     primaryFocus: _focusFor(slide),
-                    entrance: !_moved && page == _origin,
+                    entrance: !_moved && page == _openPage,
                   ),
                 );
               },
@@ -458,16 +625,16 @@ class _HeroCarouselState extends State<HeroCarousel>
 
     final strip = _PictureStrip(
       controller: _pages,
-      origin: _origin,
-      count: _count,
-      movieAt: _movie,
+      openPage: _openPage,
+      movieAt: (page) => _movie(_slideAt(page)),
       builder: widget.background,
     );
 
-    final dots = _count < 2
+    // A dot for every title, on the device or not.
+    final dots = widget.movies.length < 2
         ? const SizedBox.shrink()
         : HeroDots(
-            count: _count,
+            count: widget.movies.length,
             active: _slide,
             progress: _progress,
             onTap: _onDotTap,
@@ -485,15 +652,13 @@ class _HeroCarouselState extends State<HeroCarousel>
 /// their layers.
 class _PictureStrip extends StatefulWidget {
   final PageController controller;
-  final int origin;
-  final int count;
-  final Movie Function(int slide) movieAt;
+  final int openPage;
+  final Movie Function(int page) movieAt;
   final Widget Function(BuildContext context, Movie movie) builder;
 
   const _PictureStrip({
     required this.controller,
-    required this.origin,
-    required this.count,
+    required this.openPage,
     required this.movieAt,
     required this.builder,
   });
@@ -509,7 +674,7 @@ class _PictureStripState extends State<_PictureStrip> {
   Size? _size;
 
   Widget _tile(int page) {
-    final movie = widget.movieAt(page % widget.count);
+    final movie = widget.movieAt(page);
     final kept = _tiles[page];
     if (kept != null && identical(kept.$1, movie)) return kept.$2;
     final tile = RepaintBoundary(child: widget.builder(context, movie));
@@ -536,7 +701,7 @@ class _PictureStripState extends State<_PictureStrip> {
             final page =
                 controller.hasClients && controller.position.hasContentDimensions
                     ? controller.page!
-                    : widget.origin.toDouble();
+                    : widget.openPage.toDouble();
             final first = page.floor();
             final pages = [first, if (page - first > 0.0001) first + 1];
             _tiles.removeWhere((key, _) => !pages.contains(key));

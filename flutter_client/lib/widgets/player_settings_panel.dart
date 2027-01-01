@@ -25,24 +25,14 @@ enum VideoFit {
   const VideoFit(this.boxFit, this.label, this.description, this.icon);
 }
 
-/// A premium, sliding right-side panel for unified player settings (Quality,
-/// Audio, Subtitles and Video size).
-///
-/// Provides a sleek settings-menu style interface with sliding animated transitions
-/// and a high-end semi-transparent glassmorphic look.
+/// One of the player's popups (Quality, Audio, Subtitles or Video Size),
+/// over the button that opens it.
 class PlayerSettingsPanel extends StatefulWidget {
   final List<SubtitleTrackData> availableSubtitles;
   final SubtitleTrackData? selectedSubtitle;
   final bool isLoadingSubtitles;
   final ValueChanged<SubtitleTrackData?> onSubtitleSelected;
 
-  /// The subtitles shown are being synced (their sync button turns), and
-  /// what pressing it does — check their timing again now — or null with
-  /// subtitles off. The button's on the Subtitles row of the main menu (a
-  /// phone's Settings); a wide player has it in its Subtitles button
-  /// instead (see _buildPlayerActions).
-  final bool subtitleSyncing;
-  final VoidCallback? onResyncSubtitles;
   final String Function(String) getLanguageName;
 
   /// How far Sinhala made from English has got (0 to 1), and why it
@@ -88,8 +78,9 @@ class PlayerSettingsPanel extends StatefulWidget {
   final double? anchorCenterX;
 
   final VoidCallback onClose;
-  final String
-      initialView; // 'main', 'subtitles', 'quality', 'audio', 'videoSize'
+
+  /// Which: 'subtitles', 'quality', 'audio' or 'videoSize'.
+  final String view;
 
   /// Closes the popup (animated) each time it notifies — the player's way
   /// to close it: its menu button pressed again, or Esc.
@@ -111,8 +102,6 @@ class PlayerSettingsPanel extends StatefulWidget {
     required this.selectedSubtitle,
     required this.isLoadingSubtitles,
     required this.onSubtitleSelected,
-    this.subtitleSyncing = false,
-    this.onResyncSubtitles,
     required this.getLanguageName,
     this.sinhalaProgress,
     this.sinhalaProblem,
@@ -131,7 +120,7 @@ class PlayerSettingsPanel extends StatefulWidget {
     this.subtitleFollows,
     this.anchorCenterX,
     required this.onClose,
-    this.initialView = 'main',
+    required this.view,
     this.closeRequests,
     this.bottom,
   });
@@ -149,19 +138,15 @@ class _PlayerSettingsPanelState extends State<PlayerSettingsPanel>
   late final AnimationController _slideController;
   late final Animation<double> _fadeAnimation;
   late final Animation<double> _scaleAnimation;
-  late String _currentView;
 
-  /// The view last built: the subtitles list, each time it's opened,
-  /// scrolls to the chosen language's row (owner, 12 Dec 2026: it was
-  /// further down than the list shows, and had to be looked for).
-  String? _builtView;
+  /// The chosen subtitle language's row: the list opens scrolled to it
+  /// (owner, 12 Dec 2026: it was further down than the list shows, and had
+  /// to be looked for).
   final GlobalKey _chosenSubtitleKey = GlobalKey();
 
   @override
   void initState() {
     super.initState();
-    _currentView = widget.initialView;
-
     _slideController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 220),
@@ -180,14 +165,18 @@ class _PlayerSettingsPanelState extends State<PlayerSettingsPanel>
 
     _slideController.forward();
     widget.closeRequests?.addListener(_close);
+    if (widget.view == 'subtitles') {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final row = _chosenSubtitleKey.currentContext;
+        if (!mounted || row == null) return;
+        Scrollable.ensureVisible(row, alignment: 0.4);
+      });
+    }
   }
 
   @override
   void didUpdateWidget(covariant PlayerSettingsPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.initialView != widget.initialView) {
-      _currentView = widget.initialView;
-    }
     if (oldWidget.closeRequests != widget.closeRequests) {
       oldWidget.closeRequests?.removeListener(_close);
       widget.closeRequests?.addListener(_close);
@@ -277,24 +266,11 @@ class _PlayerSettingsPanelState extends State<PlayerSettingsPanel>
                               duration: const Duration(milliseconds: 220),
                               curve: Curves.easeOutCubic,
                               alignment: Alignment.topCenter,
-                              child: AnimatedSwitcher(
-                                duration: const Duration(milliseconds: 180),
-                                transitionBuilder: (child, animation) {
-                                  return FadeTransition(
-                                    opacity: animation,
-                                    child: child,
-                                  );
-                                },
-                                // On a TV, the remote on the menu's first
-                                // row as it opens, and on each page's.
-                                // Its rows ringed as rows, not pills.
-                                child: TvRingRadius(
-                                  key: ValueKey('tv-$_currentView'),
-                                  radius: 12,
-                                  child: TvAutoSelect(
-                                    child: _buildCurrentView(),
-                                  ),
-                                ),
+                              // On a TV, the remote on its first row as it
+                              // opens. Its rows ringed as rows, not pills.
+                              child: TvRingRadius(
+                                radius: 12,
+                                child: TvAutoSelect(child: _buildView()),
                               ),
                             ),
                           ),
@@ -312,34 +288,17 @@ class _PlayerSettingsPanelState extends State<PlayerSettingsPanel>
   }
 
   Widget _buildHeader() {
-    String title = 'Player Settings';
-    if (_currentView == 'subtitles') {
-      title = 'Subtitles';
-    } else if (_currentView == 'quality') {
-      title = 'Quality';
-    } else if (_currentView == 'videoSize') {
-      title = 'Video Size';
-    } else if (_currentView == 'audio') {
-      title = 'Audio';
-    }
-
-    final Widget? leftButton =
-        widget.initialView == 'main' && _currentView != 'main'
-            ? IconButton(
-                icon: const Icon(Icons.arrow_back_ios_new_rounded,
-                    color: Colors.white70, size: 16),
-                onPressed: () => setState(() => _currentView = 'main'),
-              )
-            : null;
+    final title = switch (widget.view) {
+      'subtitles' => 'Subtitles',
+      'audio' => 'Audio',
+      'videoSize' => 'Video Size',
+      _ => 'Quality',
+    };
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Row(
         children: [
-          if (leftButton != null) ...[
-            leftButton,
-            const SizedBox(width: 4),
-          ],
           Expanded(
             child: Text(
               title,
@@ -360,88 +319,12 @@ class _PlayerSettingsPanelState extends State<PlayerSettingsPanel>
     );
   }
 
-  Widget _buildCurrentView() {
-    if (_builtView != _currentView) {
-      _builtView = _currentView;
-      if (_currentView == 'subtitles') {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          final row = _chosenSubtitleKey.currentContext;
-          if (!mounted || row == null) return;
-          Scrollable.ensureVisible(row, alignment: 0.4);
-        });
-      }
-    }
-    switch (_currentView) {
-      case 'subtitles':
-        return _buildSubtitlesView();
-      case 'quality':
-        return _buildQualityView();
-      case 'videoSize':
-        return _buildVideoSizeView();
-      case 'audio':
-        return _buildAudioView();
-      case 'main':
-      default:
-        return _buildMainMenuView();
-    }
-  }
-
-  Widget _buildMainMenuView() {
-    final activeSubtitleLabel = widget.selectedSubtitle != null
-        ? widget.getLanguageName(widget.selectedSubtitle!.lang)
-        : (widget.isLoadingSubtitles ? 'Loading…' : 'Off');
-    const chevron =
-        Icon(Icons.chevron_right_rounded, color: Colors.white38, size: 20);
-
-    return ListView(
-      key: const ValueKey('main-settings'),
-      shrinkWrap: true,
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
-      children: [
-        _buildGroup([
-          _buildRow(
-            icon: Icons.hd_rounded,
-            title: 'Quality',
-            subtitle: QualityOption(
-              StreamResolver.tierOf(widget.currentStream),
-              [widget.currentStream],
-            ).name,
-            trailing: chevron,
-            onTap: () => setState(() => _currentView = 'quality'),
-          ),
-          if (widget.audioTitle != null)
-            _buildRow(
-              icon: Icons.record_voice_over_rounded,
-              title: 'Audio',
-              subtitle:
-                  AudioLanguageService().languageFor(widget.audioTitle!).name,
-              trailing: chevron,
-              onTap: () => setState(() => _currentView = 'audio'),
-            ),
-          _buildRow(
-            icon: Icons.subtitles_rounded,
-            title: 'Subtitles',
-            subtitle: activeSubtitleLabel,
-            action: widget.onResyncSubtitles == null
-                ? null
-                : SubtitleSyncButton(
-                    syncing: widget.subtitleSyncing,
-                    onPressed: widget.onResyncSubtitles!,
-                  ),
-            trailing: chevron,
-            onTap: () => setState(() => _currentView = 'subtitles'),
-          ),
-          _buildRow(
-            icon: widget.videoFit.icon,
-            title: 'Video Size',
-            subtitle: widget.videoFit.label,
-            trailing: chevron,
-            onTap: () => setState(() => _currentView = 'videoSize'),
-          ),
-        ]),
-      ],
-    );
-  }
+  Widget _buildView() => switch (widget.view) {
+        'subtitles' => _buildSubtitlesView(),
+        'audio' => _buildAudioView(),
+        'videoSize' => _buildVideoSizeView(),
+        _ => _buildQualityView(),
+      };
 
   /// English or the original soundtrack — saved for the whole series.
   Widget _buildAudioView() {
@@ -553,7 +436,6 @@ class _PlayerSettingsPanelState extends State<PlayerSettingsPanel>
     required String title,
     String? subtitle,
     Widget? trailing,
-    Widget? action,
     required VoidCallback onTap,
     bool enabled = true,
   }) {
@@ -601,10 +483,6 @@ class _PlayerSettingsPanelState extends State<PlayerSettingsPanel>
                 ],
               ),
             ),
-            if (action != null) ...[
-              const SizedBox(width: 8),
-              action,
-            ],
             if (trailing != null) ...[
               const SizedBox(width: 12),
               trailing,
@@ -766,9 +644,7 @@ class _PlayerSettingsPanelState extends State<PlayerSettingsPanel>
   }
 }
 
-/// The subtitles' sync button, in the player's Subtitles button (or on the
-/// Subtitles row of a phone's Settings: owner, 31 Dec 2026; it was beside
-/// the chosen language): pressed if they look out of time, its arrows turn
+/// The subtitles' sync button, in the player's Subtitles button: pressed if they look out of time, its arrows turn
 /// while they're being synced.
 class SubtitleSyncButton extends StatefulWidget {
   final bool syncing;

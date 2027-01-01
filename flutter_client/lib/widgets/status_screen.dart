@@ -47,6 +47,9 @@ class StatusScreen extends StatefulWidget {
   /// that if it's longer; the screen itself never scrolls.
   final Widget? notes;
 
+  /// See FrostedLogoLayout.frosted.
+  final bool frosted;
+
   const StatusScreen({
     super.key,
     required this.title,
@@ -57,6 +60,7 @@ class StatusScreen extends StatefulWidget {
     this.footer,
     this.waitingFor,
     this.notes,
+    this.frosted = true,
   });
 
   @override
@@ -86,6 +90,7 @@ class _StatusScreenState extends State<StatusScreen>
     return FrostedLogoLayout(
       opacity: _fade,
       fitWords: widget.notes != null,
+      frosted: widget.frosted,
       details: (context, sideBySide, large) => Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment:

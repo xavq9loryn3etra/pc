@@ -87,7 +87,11 @@ class Movie {
   // Same for the textless poster (w500), for the details page's header on
   // phones, where it fills the screen's width. A weak TV: w780 instead of
   // the original (some 2000×3000).
-  String? get textlessPosterHighRes => textlessPoster?.replaceFirst(
+  String? get textlessPosterHighRes =>
+      textlessPoster == null ? null : posterHighRes(textlessPoster!);
+
+  /// A w500 poster's address at the size [textlessPosterHighRes] uses.
+  static String posterHighRes(String poster) => poster.replaceFirst(
       '/w500/', TvDevice.isLowMemory ? '/w780/' : '/original/');
   // `logoUrl` is also built from TMDB's w500 tier. Logos are usually wide,
   // short wordmarks, so a 500px-wide source can have well under 200px of

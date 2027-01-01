@@ -10,6 +10,7 @@ import '../services/gemini_key_service.dart';
 import '../services/sync/sync_service.dart';
 import '../services/visual_effects_service.dart';
 import '../widgets/floating_bottom_nav_bar.dart';
+import '../widgets/frosted_logo_layout.dart';
 import '../widgets/glass_blur.dart' show GlassSwitch, kGlassEdge;
 import '../widgets/mode_switch_row.dart';
 import '../widgets/poster_wall.dart';
@@ -152,12 +153,29 @@ class SettingsScreen extends StatelessWidget {
 /// Ready." on one line, and a white button that opens the update's page, with what's new and "Update
 /// Now". (A taller card with everything centred was too big: owner, 24 Nov
 /// 2026.)
-class _UpdateCard extends StatelessWidget {
+class _UpdateCard extends StatefulWidget {
   final AppUpdate update;
 
   const _UpdateCard(this.update);
 
+  @override
+  State<_UpdateCard> createState() => _UpdateCardState();
+}
+
+class _UpdateCardState extends State<_UpdateCard> {
   static const _radius = 20.0;
+
+  AppUpdate get update => widget.update;
+
+  @override
+  void initState() {
+    super.initState();
+    // The update page's artwork, once Settings has settled, for it to open
+    // smoothly.
+    Future.delayed(const Duration(milliseconds: 500), () {
+      if (mounted) FrostedLogoLayout.precache(context);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {

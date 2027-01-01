@@ -2,8 +2,11 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter/material.dart';
 import 'artwork_glow.dart';
+import 'custom_app_bar.dart';
 import 'glass_blur.dart';
 import 'hero_carousel.dart';
+import 'hero_main_button.dart';
+import 'picture_brightness.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import '../models/movie.dart';
 import '../services/saved_movies_service.dart';
@@ -17,18 +20,34 @@ import 'image_precache.dart';
 class MovieHeroBanner extends StatelessWidget {
   /// The slideshow's titles, in order; the first's details already loaded.
   final List<Movie> movies;
+
+  /// See HeroCarousel.
+  final List<Movie> standIns;
+  final Movie? opening;
+  final void Function(Movie movie)? onDownloaded;
   final void Function(Movie movie) onInfo;
 
   /// A title's Trailer button (only titles with a trailer have one).
   final void Function(Movie movie) onTrailer;
+
+  /// Resume, on a title being watched (given as history has it).
+  final void Function(Movie movie) onResume;
   final ScrollController? scrollController;
+
+  /// Told how bright the picture is under the home's logo.
+  final LogoShade? logoShade;
 
   const MovieHeroBanner({
     super.key,
     required this.movies,
+    this.standIns = const [],
+    this.opening,
+    this.onDownloaded,
     required this.onInfo,
     required this.onTrailer,
+    required this.onResume,
     this.scrollController,
+    this.logoShade,
   });
 
   // The banner's images and decode sizes, shared by build() and
@@ -56,6 +75,11 @@ class MovieHeroBanner extends StatelessWidget {
       ? m.textlessPosterHighRes!
       : _backdropUrlFor(m);
 
+  /// A tall poster loses its bottom rather than its top: that's under the
+  /// logo and buttons.
+  static Alignment _alignmentFor(Movie m, Size screen) =>
+      _usesPoster(m, screen) ? const Alignment(0, -0.4) : Alignment.topCenter;
+
   /// One side only: the poster by the screen's width, which it fills, a
   /// backdrop by height.
   static ({int? width, int? height}) _decodeSize(
@@ -63,6 +87,12 @@ class MovieHeroBanner extends StatelessWidget {
       _usesPoster(m, screen)
           ? (width: (screen.width * dpr).toInt(), height: null)
           : (width: null, height: (_backdropCacheHeight * dpr).toInt());
+
+  /// The pictures [movie]'s slide draws (see HeroCarousel).
+  static List<String> pictures(BuildContext context, Movie movie) => [
+        _imageFor(movie, MediaQuery.sizeOf(context)),
+        _logoUrlFor(movie) ?? '',
+      ].where((url) => url.isNotEmpty).toList();
 
   /// Downloads and decodes [movie]'s backdrop, its glow and its logo as
   /// the banner will request them, so they paint on its first frame.
@@ -84,6 +114,18 @@ class MovieHeroBanner extends StatelessWidget {
     final withDots = movies.length > 1;
     return HeroCarousel(
       movies: movies,
+      standIns: standIns,
+      opening: opening,
+      pictures: pictures,
+      onDownloaded: onDownloaded,
+      onShowing: logoShade == null
+          ? null
+          : (movie) => logoShade!.follow(
+                _imageFor(movie, MediaQuery.sizeOf(context)),
+                CustomAppBar.homeLogoRect(context),
+                Size(MediaQuery.sizeOf(context).width, _height),
+                _alignmentFor(movie, MediaQuery.sizeOf(context)),
+              ),
       scrollController: scrollController,
       // Holds still once it's mostly scrolled away.
       pauseAfterScroll: _height * 0.6,
@@ -178,38 +220,37 @@ class MovieHeroBanner extends StatelessWidget {
             _buildMetaLine(movie).animate(value: from).fadeIn(delay: 200.ms),
             const SizedBox(height: 16),
 
-            // Buttons: More Info, then round Trailer and Like.
-            Row(
+            // Buttons: More Info, then round Trailer and Like — on a title
+            // being watched, Resume, with More Info in Trailer's place.
+            ListenableBuilder(
+              listenable: heroResumeChanges,
+              builder: (context, _) {
+                final resuming = heroResumable(movie);
+                return Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                ElevatedButton.icon(
+                HeroMainButton(
+                  movie: movie,
+                  resume: resuming != null,
                   focusNode: slide.primaryFocus,
-                  onPressed: () => onInfo(movie),
-                  icon: const Icon(
-                    Icons.info_outline_rounded,
-                    color: Colors.black,
-                    size: 26,
-                  ),
-                  label: const Text('More Info'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: Colors.black,
-                    elevation: 0,
-                    padding: const EdgeInsets.symmetric(horizontal: 32),
-                    fixedSize: const Size.fromHeight(50),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(30),
-                    ),
-                    textStyle: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
+                  onPressed: () =>
+                      resuming != null ? onResume(resuming) : onInfo(movie),
                 ),
                 // The same frosted circles as the details page's Trailer
                 // and Like (not grouped: they scroll up under the app bar's
                 // glass).
-                if (movie.trailerUrl != null) ...[
+                if (resuming != null) ...[
+                  const SizedBox(width: 12),
+                  GlassActionButton(
+                    width: 50,
+                    onTap: () => onInfo(movie),
+                    child: const Icon(
+                      Icons.info_outline_rounded,
+                      color: Colors.white,
+                      semanticLabel: 'More Info',
+                    ),
+                  ),
+                ] else if (movie.trailerUrl != null) ...[
                   const SizedBox(width: 12),
                   GlassActionButton(
                     width: 50,
@@ -241,6 +282,8 @@ class MovieHeroBanner extends StatelessWidget {
                   },
                 ),
               ],
+                );
+              },
             )
                 .animate(value: from)
                 .fadeIn(delay: 400.ms)
@@ -322,7 +365,7 @@ class MovieHeroBanner extends StatelessWidget {
   Widget _buildBackground(BuildContext context, Movie movie) {
     final screen = MediaQuery.sizeOf(context);
     final imageUrl = _imageFor(movie, screen);
-    final poster = _usesPoster(movie, screen);
+    final alignment = _alignmentFor(movie, screen);
     final decode =
         _decodeSize(movie, screen, MediaQuery.devicePixelRatioOf(context));
     return Stack(
@@ -344,11 +387,20 @@ class MovieHeroBanner extends StatelessWidget {
                   url: imageUrl,
                   cacheWidth: decode.width,
                   cacheHeight: decode.height,
-                  // A tall poster loses its bottom rather than its top:
-                  // that's under the logo and buttons.
-                  alignment:
-                      poster ? const Alignment(0, -0.4) : Alignment.topCenter,
+                  alignment: alignment,
                 ),
+        ),
+        // The phone's clock, dark over a bright picture (owner, 1 Jan 2027).
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          height: _height,
+          child: BrightPictureMarks(
+            url: imageUrl,
+            alignment: alignment,
+            shade: _Shade.at,
+          ),
         ),
       ],
     );
@@ -360,6 +412,12 @@ class MovieHeroBanner extends StatelessWidget {
 /// below the banner.
 class _Shade extends StatelessWidget {
   const _Shade();
+
+  /// How dark it is (0 to 1) [y] down the banner.
+  static double at(double y) {
+    final down = y / (MovieHeroBanner._height + MovieHeroBanner._glowBelow);
+    return ((down - 0.35) / 0.27 * 0.45).clamp(0.0, 1.0);
+  }
 
   @override
   Widget build(BuildContext context) {

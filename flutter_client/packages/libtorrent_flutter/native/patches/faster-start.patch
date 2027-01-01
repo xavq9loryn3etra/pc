@@ -1,0 +1,35 @@
+diff --git a/src/peer_connection.cpp b/src/peer_connection.cpp
+index 0888a32..558a7df 100644
+--- a/src/peer_connection.cpp
++++ b/src/peer_connection.cpp
+@@ -1091,7 +1091,9 @@ namespace libtorrent {
+ 		{
+ 			rate = m_download_rate_peak;
+ 		}
+-		else if (aux::time_now() - m_last_unchoked.get(m_connect) < seconds(5)
++		// Popcorn: 1.5 s, not 5: taken for average that long, slow peers were
++		// given the first pieces' blocks.
++		else if (aux::time_now() - m_last_unchoked.get(m_connect) < milliseconds(1500)
+ 			&& m_statistics.total_payload_upload() < 2 * 0x4000)
+ 		{
+ 			// if we're have only been unchoked for a short period of time,
+diff --git a/src/torrent.cpp b/src/torrent.cpp
+index 7f731e1..79f033a 100644
+--- a/src/torrent.cpp
++++ b/src/torrent.cpp
+@@ -11009,9 +11009,12 @@ namespace {
+ 				// if it's been more than half of the typical download time
+ 				// of a piece since we requested the last block, allow
+ 				// one more request per block
+-				if (m_average_piece_time > 0)
+-					timed_out = int(total_milliseconds(now - i.last_requested)
+-						/ std::max(int(m_average_piece_time + m_piece_time_deviation / 2), 1));
++				// Popcorn: half a second at most. No piece time is known until
++				// the first piece is in, so at a stream's start blocks left
++				// with a slow peer were never asked of another one.
++				int late_after = int(m_average_piece_time + m_piece_time_deviation / 2);
++				if (late_after <= 0 || late_after > 500) late_after = 500;
++				timed_out = int(total_milliseconds(now - i.last_requested) / late_after);
+ 
+ #if TORRENT_DEBUG_STREAMING > 0
+ 				i.timed_out = timed_out;

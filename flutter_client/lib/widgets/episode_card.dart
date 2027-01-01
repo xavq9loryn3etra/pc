@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -706,21 +705,23 @@ class EpisodeSheetFrame extends StatefulWidget {
   final String? image;
   final Widget child;
 
-  /// Frosted glass behind [child] — the page underneath, blurred under the
-  /// app's thick dark glass (as its dialogs) — instead of the blurred
-  /// [image]: the quality selector and the person sheet, where the image's
-  /// colours competed with the content.
-  final bool frosted;
+  /// Solid black behind [child] instead of the blurred [image]: the quality
+  /// selector and the person sheet, where the image's colours competed with
+  /// the content. (Frosted glass until 1 Jan 2027: it went plain as the
+  /// sheet was pulled and frosted back over after, which showed — owner.)
+  final bool plain;
 
   const EpisodeSheetFrame({
     super.key,
     required this.image,
     required this.child,
-    this.frosted = false,
+    this.plain = false,
   });
 
   static const _radius = BorderRadius.vertical(top: Radius.circular(24));
-  static BorderSide get _edge => BorderSide(color: kGlassEdge);
+  // As round plain glass: on black, the edge alone marks the sheet.
+  static final _plainEdge =
+      BorderSide(color: Colors.white.withValues(alpha: 0.16));
 
   @override
   State<EpisodeSheetFrame> createState() => _EpisodeSheetFrameState();
@@ -736,22 +737,9 @@ class _EpisodeSheetFrameState extends State<EpisodeSheetFrame> {
   static const _closeFraction = 0.25;
   static const _closeVelocity = 700.0;
 
-  // The frosted glass is paused (see GlassBlur.paused) while the sheet's
-  // pulled, and while it springs back, till [_settle] fires.
-  bool _moving = false;
-  Timer? _settle;
-
-  @override
-  void dispose() {
-    _settle?.cancel();
-    super.dispose();
-  }
-
   void _dragBy(double dy) {
-    _settle?.cancel();
     setState(() {
       _dragging = true;
-      _moving = true;
       _drag = math.max(0, _drag + dy);
     });
   }
@@ -770,9 +758,6 @@ class _EpisodeSheetFrameState extends State<EpisodeSheetFrame> {
       setState(() {
         _dragging = false;
         _drag = 0;
-      });
-      _settle = Timer(_springBack, () {
-        if (mounted) setState(() => _moving = false);
       });
     }
   }
@@ -802,6 +787,9 @@ class _EpisodeSheetFrameState extends State<EpisodeSheetFrame> {
     final popup = GlassSheetScope.popupOf(context);
     final radius =
         popup ? BorderRadius.circular(24) : EpisodeSheetFrame._radius;
+    final edge = widget.plain
+        ? EpisodeSheetFrame._plainEdge
+        : BorderSide(color: kGlassEdge);
     return AnimatedContainer(
       duration: _dragging ? Duration.zero : _springBack,
       curve: Curves.easeOutCubic,
@@ -818,15 +806,8 @@ class _EpisodeSheetFrameState extends State<EpisodeSheetFrame> {
                 // A bit darker than the cards': the sheet is much bigger, so
                 // the colours read stronger.
                 Positioned.fill(
-                  child: widget.frosted
-                      ? GlassBlur(
-                          // Strong: a big surface, the page's detail would
-                          // show through a lighter blur.
-                          sigma: 30,
-                          reducedTint: Colors.black,
-                          paused: _moving,
-                          child: ColoredBox(color: glassSheetTint(context)),
-                        )
+                  child: widget.plain
+                      ? const ColoredBox(color: Colors.black)
                       : EpisodeBackdrop(image: widget.image, dim: 0.6),
                 ),
                 widget.child,
@@ -876,11 +857,11 @@ class _EpisodeSheetFrameState extends State<EpisodeSheetFrame> {
                       decoration: BoxDecoration(
                         borderRadius: radius,
                         border: popup
-                            ? Border.fromBorderSide(EpisodeSheetFrame._edge)
+                            ? Border.fromBorderSide(edge)
                             : Border(
-                                top: EpisodeSheetFrame._edge,
-                                left: EpisodeSheetFrame._edge,
-                                right: EpisodeSheetFrame._edge,
+                                top: edge,
+                                left: edge,
+                                right: edge,
                               ),
                       ),
                     ),

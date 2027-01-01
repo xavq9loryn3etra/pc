@@ -21,7 +21,7 @@ extension _PlayerControls on _PlayerScreenState {
   /// Whether the settings popup is open from [view]'s button — shown
   /// selected (GlassPillButton.selected) while it is.
   bool _menuOpen(String view) =>
-      _showSettingsPanel && _settingsPanelInitialView == view;
+      _showSettingsPanel && _settingsPanelView == view;
 
   /// A menu button: closes its menu when that's the one open, otherwise
   /// opens it — in place of another that's open, in one click. (The
@@ -52,7 +52,7 @@ extension _PlayerControls on _PlayerScreenState {
     }
     _updateState(() {
       _showSettingsPanel = true;
-      _settingsPanelInitialView = view;
+      _settingsPanelView = view;
       _settingsPanelAnchorX = anchorX;
     });
   }

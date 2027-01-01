@@ -49,11 +49,13 @@ import '../widgets/episode_browser.dart';
 import '../widgets/floating_bottom_nav_bar.dart'
     show isComputer, kSideColumnGap, kSideColumnWidth, playerIsWide;
 import '../widgets/player_settings_panel.dart';
+import '../widgets/quality_icon.dart';
 import '../widgets/glass_blur.dart';
 import '../widgets/glass_bubble_bar.dart';
 import 'web_player/web_player.dart';
 import '../services/scraper_service.dart';
 import '../services/skip_segments_service.dart';
+import '../services/subtitle_downloads.dart';
 import '../services/subtitle_service.dart';
 import '../services/subtitle_test.dart';
 import '../services/speech_detector.dart';
@@ -183,13 +185,12 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   // Settings Panel state
   bool _showSettingsPanel = false;
-  String _settingsPanelInitialView = 'main';
+  String _settingsPanelView = 'quality';
   double? _settingsPanelAnchorX;
   final GlobalKey _qualityButtonKey = GlobalKey();
   final GlobalKey _subtitlesButtonKey = GlobalKey();
   final GlobalKey _videoSizeButtonKey = GlobalKey();
   final GlobalKey _audioButtonKey = GlobalKey();
-  final GlobalKey _settingsButtonKey = GlobalKey();
 
   // Download speed — libtorrent emits an update roughly once a second,
   // which isn't a "many times/sec" hot path like position ticks, but it's
@@ -450,7 +451,21 @@ class _PlayerScreenState extends State<PlayerScreen>
   Future<SinhalaSubtitles?>? _sinhalaStarting;
   final Map<String, String> _retimedWith = {};
   final Set<String> _referenceTimed = {};
+  // (Files on the device; the web's are in _subtitleDownloads.)
   final Map<String, String> _subtitleTexts = {};
+
+  // Subtitles on the web: downloaded here and given to the player as files
+  // (_subtitleFiles, by address), never by their address (see
+  // SubtitleDownloads).
+  late final SubtitleDownloads _subtitleDownloads = SubtitleDownloads(
+    fetch: (url) async {
+      final response = await _subtitleDio.get<String>(url,
+          options: Options(responseType: ResponseType.plain));
+      return response.data ?? '';
+    },
+    onChanged: _onSubtitleDownloadsChanged,
+  );
+  final Map<String, String> _subtitleFiles = {};
   final Map<String, ({int tries, Duration next})> _autoSyncTries = {};
   Duration _autoSyncLastPos = Duration.zero;
 
@@ -1088,6 +1103,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     HardwareKeyboard.instance.removeHandler(_onHardwareKey);
     WidgetsBinding.instance.removeObserver(this);
     _discardRetimedFiles();
+    _discardSubtitleFiles();
+    _subtitleDownloads.dispose();
     _stopSinhala();
     WakelockPlus.disable();
     // A TV's own screen mode again (see DisplayRate).

@@ -1136,6 +1136,14 @@ struct StreamEngine {
 
     // 8MB head/tail for container metadata — port of isIdInFileBE's FileRangeNotDelete
     static constexpr int64_t PROTECT_BYTES = 8 * 1024 * 1024;
+    // How far past the piece the player waits for, pieces are urgent too.
+    // With 16 of them urgent, fast peers were busy with later pieces while
+    // the first one's last blocks sat with slow peers: films opened only
+    // once 16-28 MB were in (1 Jan 2027).
+    static constexpr int64_t URGENT_AHEAD_BYTES = 4 * 1024 * 1024;
+    // A Matroska file's index is at its very end; the rest of the tail
+    // isn't needed to start (an MP4's can take up several MB).
+    static constexpr int64_t MKV_TAIL_BYTES = 1024 * 1024;
     int head_end_piece;
     int tail_start_piece;
 
@@ -2291,10 +2299,15 @@ static bool serve_range(StreamEngine* s, const ConnState& conn, bool primary,
                 { std::lock_guard<std::mutex> lk(s->piece_mu); have_next = s->pieces_have.count(p+i) > 0; }
                 if (!have_next) {
                     try {
-                        // First two stay at top, rest at priority 6
-                        auto pri = (i <= 2) ? lt::top_priority : lt::download_priority_t(6);
-                        s->handle.piece_priority(lt::piece_index_t(p+i), pri);
-                        s->handle.set_piece_deadline(lt::piece_index_t(p+i), i * 80);
+                        if ((int64_t)i * s->piece_length < StreamEngine::URGENT_AHEAD_BYTES) {
+                            // First two stay at top, rest at priority 6
+                            auto pri = (i <= 2) ? lt::top_priority : lt::download_priority_t(6);
+                            s->handle.piece_priority(lt::piece_index_t(p+i), pri);
+                            s->handle.set_piece_deadline(lt::piece_index_t(p+i), i * 80);
+                        } else {
+                            // Wanted, so peers stay busy, but not urgent.
+                            s->handle.piece_priority(lt::piece_index_t(p+i), lt::download_priority_t(4));
+                        }
                     } catch (...) {}
                 }
             }
@@ -4057,8 +4070,17 @@ static lt_stream_id start_stream_impl(SessionWrapper* sw,
         // Tail pieces for moov atom — priority 5 (below head critical,
         // above remaining head). For large files this prevents tail from
         // stealing bandwidth that the first frame needs.
+        int tail_from = s->tail_start_piece;
+        {
+            const std::string path = ti->files().file_path(lt::file_index_t{file_index});
+            std::string ext = path.size() > 4 ? path.substr(path.size() - 4) : std::string();
+            for (char& c : ext) c = (char)std::tolower((unsigned char)c);
+            if (ext == ".mkv" || ext == "webm")
+                tail_from = std::max(tail_from, s->byte_to_piece(
+                    std::max<int64_t>(0, s->file_size - StreamEngine::MKV_TAIL_BYTES)));
+        }
         for (int p = s->tail_start_piece; p <= s->end_piece; ++p)
-            prios[p] = lt::download_priority_t(5);
+            prios[p] = lt::download_priority_t(p < tail_from ? 1 : 5);
 
         handle.prioritize_pieces(prios);
 
@@ -4068,7 +4090,7 @@ static lt_stream_id start_stream_impl(SessionWrapper* sw,
         for (int i = 0; i < crit && s->start_piece + i <= s->end_piece; ++i)
             handle.set_piece_deadline(
                 lt::piece_index_t(s->start_piece + i), i * 50);
-        for (int p = s->tail_start_piece; p <= s->end_piece; ++p)
+        for (int p = tail_from; p <= s->end_piece; ++p)
             handle.set_piece_deadline(lt::piece_index_t(p), 1000);
 
         // NOW resume — priorities are already set, no random downloads

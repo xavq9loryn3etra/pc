@@ -93,7 +93,7 @@ class StreamResolver {
   ///
   /// [title], when given, also drops releases of a different title — see
   /// [_fitsTitle] — and, while it's only in cinemas ([Movie.isCinemaOnly]),
-  /// every copy not named as a home release (see [_isHomeRelease]).
+  /// every copy not named as a home release (see [isHomeRelease]).
   Future<List<TorrentStream>> getAvailableStreams({
     required String imdbId,
     required String type,
@@ -141,7 +141,7 @@ class StreamResolver {
             !_isCamRecording(s, title) &&
             // Nor one with subtitles burnt into the picture.
             !isHardCoded(s, title) &&
-            (!cinemaOnly || _isHomeRelease(s, title)) &&
+            (!cinemaOnly || isHomeRelease(s, title)) &&
             !_isExtra(s, title) &&
             !(type != 'movie' && (season ?? 1) > 0 && _isSpecial(s, title)) &&
             _fitsTitle(s, title) &&
@@ -662,10 +662,12 @@ class StreamResolver {
       caseSensitive: false);
 
   // Words that mark a release as copied from a streaming service, disc or
-  // TV broadcast — never from a cinema.
+  // TV broadcast, or from the digital file cinemas play (DCPRip) — never
+  // filmed in a cinema.
   static final _homeSourcePattern = RegExp(
       r'(?<![A-Za-z])(web([ .-]?(dl|rip))?|blu[ .-]?ray|bd(rip|remux)?'
-      r'|br[ .-]?rip|remux|hdtv|dvd(rip)?|amzn|nf|dsnp|hmax|atvp)(?![A-Za-z])',
+      r'|br[ .-]?rip|remux|hdtv|dvd(rip)?|amzn|nf|dsnp|hmax|atvp'
+      r'|dcp([ .-]?rip)?)(?![A-Za-z])',
       caseSensitive: false);
 
   /// Whether [pattern] matches [stream]'s release name, other than in
@@ -735,9 +737,11 @@ class StreamResolver {
       _namedAs(_camPattern, stream, title);
 
   /// Whether [stream]'s name shows it came from a streaming service, disc
-  /// or TV (WEB-DL, BluRay, HDTV, ...). Vaguer names ("HDRip", none at all)
+  /// or TV (WEB-DL, BluRay, HDTV, ...), or from the cinemas' own digital
+  /// file (DCPRip: Avengers: Doomsday, 16 days out). Vaguer names ("HDRip", none at all)
   /// are often camera recordings while a movie is still in cinemas.
-  static bool _isHomeRelease(TorrentStream stream, Movie? title) =>
+  @visibleForTesting
+  static bool isHomeRelease(TorrentStream stream, Movie? title) =>
       _namedAs(_homeSourcePattern, stream, title);
 
   // Words that mark a pack's file as a bonus clip rather than the feature.

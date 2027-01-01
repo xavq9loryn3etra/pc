@@ -3,8 +3,10 @@ import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:shimmer/shimmer.dart';
 import '../widgets/app_message.dart';
+import '../widgets/picture_brightness.dart';
 import '../widgets/player_route.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:path_provider/path_provider.dart';
@@ -71,11 +73,18 @@ class DetailsScreen extends StatefulWidget {
     try {
       final details =
           await TMDBService().prefetchDetails(movie.id, type: movie.type);
-      if (details == null || !context.mounted) return;
-      final header = _DetailsScreenState.headerImageFor(details, screen);
+      if (details == null) return;
+      final season = pictureSeason(details);
+      final seasonPicture = season == null
+          ? null
+          : await TMDBService().seasonPicture(details.id, season);
+      if (!context.mounted) return;
+      final header = _DetailsScreenState.headerImageFor(details, screen,
+          season: seasonPicture);
       if (header.isNotEmpty && !header.toLowerCase().endsWith('.svg')) {
         final decode =
-            _DetailsScreenState.headerDecodeSize(details, screen, dpr);
+            _DetailsScreenState.headerDecodeSize(details, screen, dpr,
+                season: seasonPicture);
         precacheImage(
           ResizeImage.resizeIfNeeded(
               decode.width, decode.height, CachedNetworkImageProvider(header)),
@@ -96,6 +105,16 @@ class DetailsScreen extends StatefulWidget {
       // Only a head start: the page loads it all itself anyway.
     }
   }
+
+  /// The season whose picture [m]'s header shows: the one being watched.
+  /// Null for the series' own: one not started yet, or with a single season
+  /// (the series' picture is then the one more people picked). The season
+  /// chosen in the list doesn't change it (owner, 1 Jan 2027).
+  @visibleForTesting
+  static int? pictureSeason(Movie m) =>
+      (m.seasons ?? const []).where((s) => s.seasonNumber > 0).length > 1
+          ? _DetailsScreenState._watchingOf(m)?.season
+          : null;
 
   @override
   State<DetailsScreen> createState() => _DetailsScreenState();
@@ -149,6 +168,47 @@ class _DetailsScreenState extends State<DetailsScreen> {
   void _setScroll(double pixels) {
     _scrollOffset.value = pixels;
     _showTitle.value = pixels > 350; // title logo reveal point
+    _updateClock();
+  }
+
+  // How bright the header's picture is, and whether the phone's clock and
+  // icons, over it, are dark (owner, 1 Jan 2027: on a white season picture
+  // they couldn't be seen).
+  PictureBrightness? _brightness;
+  final ValueNotifier<bool> _darkClock = ValueNotifier(false);
+
+  Future<void> _readBrightness() async {
+    final m = _details;
+    if (m == null) return;
+    final url = _headerImageFor(m);
+    final brightness = url.isEmpty || url.toLowerCase().endsWith('.svg')
+        ? null
+        : await PictureBrightness.of(ArtworkGlow.tiny(url));
+    if (!mounted || url != _headerImageFor(m)) return;
+    _brightness = brightness;
+    _updateClock();
+  }
+
+  void _updateClock() {
+    final brightness = _brightness, m = _details;
+    if (brightness == null || m == null) {
+      _darkClock.value = false;
+      return;
+    }
+    // The part of the header under them: it moves up at half the scroll.
+    final y = MediaQuery.paddingOf(context).top / 2 +
+        (_scrollOffset.value > 0 ? _scrollOffset.value / 2 : 0);
+    // The shading over it there (see its gradient in build()).
+    final down = y / (_headerHeight + _glowHeight);
+    final shade = ((down - 0.38) / 0.22 * 0.5).clamp(0.0, 1.0);
+    _darkClock.value = brightness.at(
+                y,
+                Size(MediaQuery.sizeOf(context).width, _headerHeight),
+                _usesPosterHeader(m)
+                    ? const Alignment(0, -0.4)
+                    : Alignment.center) *
+            (1 - shade) >
+        PictureBrightness.brightFrom;
   }
 
   bool _onPageScroll(Notification notification) {
@@ -168,10 +228,12 @@ class _DetailsScreenState extends State<DetailsScreen> {
 
   /// The season and episode this series was last watched at, if it has
   /// been.
-  ({int season, int episode})? get _watching {
-    if (widget.movie.type != 'tv') return null;
-    final saved = SavedMoviesService()
-        .getMovieFromHistory(widget.movie.id, type: widget.movie.type);
+  ({int season, int episode})? get _watching => _watchingOf(widget.movie);
+
+  static ({int season, int episode})? _watchingOf(Movie movie) {
+    if (movie.type != 'tv') return null;
+    final saved =
+        SavedMoviesService().getMovieFromHistory(movie.id, type: movie.type);
     final s = saved?.currentSeason, e = saved?.currentEpisode;
     return s == null || e == null ? null : (season: s, episode: e);
   }
@@ -325,6 +387,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
   void initState() {
     super.initState();
     FeatureFlagsService().hidePlayback.addListener(_onFlagsChanged);
+    SavedMoviesService().addListener(_showSeasonPicture);
     _loadDetails();
   }
 
@@ -339,6 +402,8 @@ class _DetailsScreenState extends State<DetailsScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // Back from the player, or upright again.
+    _showSeasonPicture();
     if (_watchingSlide) return;
     _watchingSlide = true;
     // Not at once: a page only a moment late (a series' episodes, say)
@@ -588,10 +653,12 @@ class _DetailsScreenState extends State<DetailsScreen> {
     _detailsCancelToken.cancel();
     _scrollController.dispose();
     _scrollOffset.dispose();
+    _darkClock.dispose();
     _jumpDirection.dispose();
     _highlightWatching.dispose();
     _showTitle.dispose();
     FeatureFlagsService().hidePlayback.removeListener(_onFlagsChanged);
+    SavedMoviesService().removeListener(_showSeasonPicture);
     super.dispose();
   }
 
@@ -605,17 +672,32 @@ class _DetailsScreenState extends State<DetailsScreen> {
   /// backdrop: on a phone's tall header, as Apple TV does with its key art.
   /// A wide backdrop there shows only its middle half — about half its
   /// detail, with the subject often cut off. Wide screens keep the backdrop.
+  ///
+  /// [season] is the season being watched's own picture (TMDBService
+  /// .seasonPicture), which stands in for the series' poster.
   static bool usesPosterHeader(Movie m, Size screen,
-          {bool sidePanel = false}) =>
-      m.textlessPoster != null &&
+          {bool sidePanel = false, String? season}) =>
+      (season ?? m.textlessPoster) != null &&
       !sidePanel &&
       screen.width / _headerHeight < 1.2;
 
   static String headerImageFor(Movie m, Size screen,
-          {bool sidePanel = false}) =>
-      usesPosterHeader(m, screen, sidePanel: sidePanel)
-          ? m.textlessPosterHighRes!
+          {bool sidePanel = false, String? season}) =>
+      usesPosterHeader(m, screen, sidePanel: sidePanel, season: season)
+          ? Movie.posterHighRes((season ?? m.textlessPoster)!)
           : _backdropUrlFor(m);
+
+  /// The season [m]'s page opens on: the one of the episode being watched,
+  /// else the first. Null without seasons.
+  static Season? openingSeason(Movie m) {
+    final seasons = m.seasons;
+    if (m.type != 'tv' || seasons == null || seasons.isEmpty) return null;
+    final watching = _watchingOf(m)?.season;
+    return seasons.where((s) => s.seasonNumber == watching).firstOrNull ??
+        seasons.where((s) => s.seasonNumber == 1).firstOrNull ??
+        seasons.where((s) => s.seasonNumber > 0).firstOrNull ??
+        seasons.first;
+  }
 
   /// The size to decode the header image at: one side only (see build()) —
   /// the poster by the screen's width, which it fills, a backdrop by the
@@ -625,18 +707,19 @@ class _DetailsScreenState extends State<DetailsScreen> {
     Size screen,
     double dpr, {
     bool sidePanel = false,
+    String? season,
   }) =>
-      usesPosterHeader(m, screen, sidePanel: sidePanel)
+      usesPosterHeader(m, screen, sidePanel: sidePanel, season: season)
           ? (width: (screen.width * dpr).toInt(), height: null)
           : (width: null, height: (_headerHeight * dpr).toInt());
 
   bool _usesPosterHeader(Movie m) =>
       usesPosterHeader(m, MediaQuery.sizeOf(context),
-          sidePanel: widget.isSidePanel);
+          sidePanel: widget.isSidePanel, season: _seasonPicture);
 
   String _headerImageFor(Movie m) =>
       headerImageFor(m, MediaQuery.sizeOf(context),
-          sidePanel: widget.isSidePanel);
+          sidePanel: widget.isSidePanel, season: _seasonPicture);
 
   /// How far below the header image its glow (see ArtworkGlow) runs
   /// before it has faded to black: past the title, buttons and synopsis.
@@ -648,7 +731,98 @@ class _DetailsScreenState extends State<DetailsScreen> {
 
   ({int? width, int? height}) _headerDecodeSize(Movie m) => headerDecodeSize(
       m, MediaQuery.sizeOf(context), MediaQuery.devicePixelRatioOf(context),
-      sidePanel: widget.isSidePanel);
+      sidePanel: widget.isSidePanel, season: _seasonPicture);
+
+  // ── The watched season's picture in the header ──
+
+  // Null while the series' own is shown.
+  String? _seasonPicture;
+  // Whether it's settled which picture the header opens on: until then it
+  // isn't built, or it would download the series' one for nothing.
+  bool _headerChosen = false;
+  // The season whose picture is shown, or on its way. Null: the series' own.
+  int? _pictureSeason;
+
+  /// Settles the picture the header opens on: the watched season's, if TMDB
+  /// gives it in time.
+  Future<void> _chooseHeader(Movie m) async {
+    final season = DetailsScreen.pictureSeason(m);
+    if (season != null) {
+      _pictureSeason = season;
+      _seasonPicture = await TMDBService()
+          .seasonPicture(m.id, season)
+          .timeout(const Duration(seconds: 2), onTimeout: () {
+        _pictureSeason = null; // Shown once it comes: _showSeasonPicture.
+        return null;
+      });
+      if (!mounted) return;
+    }
+    _headerChosen = true;
+    if (!_loading) setState(() {});
+  }
+
+  /// Changes the header to the picture of the season now being watched (the
+  /// series' own if it has none), once it's downloaded; the one shown stays
+  /// until then. Called when the watch history changes, and when the page is
+  /// back on screen: under the player (sideways on a phone) it waits.
+  Future<void> _showSeasonPicture() async {
+    final m = _details;
+    // Before then, the page's loading settles it (see _chooseHeader).
+    if (m == null || m.type != 'tv' || !_headerChosen) return;
+    final season = DetailsScreen.pictureSeason(m);
+    if (season == _pictureSeason) return;
+    final screen = MediaQuery.sizeOf(context);
+    if (!(ModalRoute.of(context)?.isCurrent ?? true) ||
+        !usesPosterHeader(m, screen,
+            sidePanel: widget.isSidePanel, season: '')) {
+      return;
+    }
+    final before = _pictureSeason;
+    _pictureSeason = season;
+    final picture = season == null
+        ? await Future<String?>.value()
+        : await TMDBService().seasonPicture(m.id, season);
+    if (!mounted || season != _pictureSeason || picture == _seasonPicture) {
+      return;
+    }
+    final url = headerImageFor(m, screen,
+        sidePanel: widget.isSidePanel, season: picture);
+    if (url.isNotEmpty && !url.toLowerCase().endsWith('.svg')) {
+      final decode = headerDecodeSize(
+          m, screen, MediaQuery.devicePixelRatioOf(context),
+          sidePanel: widget.isSidePanel, season: picture);
+      var failed = false;
+      await precacheImage(
+        ResizeImage.resizeIfNeeded(
+            decode.width, decode.height, CachedNetworkImageProvider(url)),
+        context,
+        onError: (_, __) => failed = true,
+      );
+      if (!mounted || season != _pictureSeason) return;
+      if (failed) {
+        _pictureSeason = before; // Tried again at the next change.
+        return;
+      }
+      await ArtworkGlow.precache(context, url);
+      if (!mounted || season != _pictureSeason) return;
+    }
+    setState(() => _seasonPicture = picture);
+    unawaited(_readBrightness());
+  }
+
+  /// [child], one of the header's pictures of [url], the next one fading in
+  /// over it when [url] changes. The old one only goes once the new one
+  /// covers it, so the picture doesn't dim in between.
+  Widget _fadeToNext(String url, Widget child) => AnimatedSwitcher(
+        duration: const Duration(milliseconds: 600),
+        switchInCurve: const Interval(0, 0.6, curve: Curves.easeInOut),
+        switchOutCurve: const Interval(0, 0.4, curve: Curves.easeInOut),
+        layoutBuilder: (current, previous) => Stack(
+          fit: StackFit.expand,
+          children: [...previous, if (current != null) current],
+        ),
+        child: KeyedSubtree(key: ValueKey(url), child: child),
+      );
 
   static String? _logoUrlFor(Movie m) =>
       m.logoUrl == null ? null : (m.logoHighRes ?? m.logoUrl!);
@@ -668,6 +842,12 @@ class _DetailsScreenState extends State<DetailsScreen> {
   static const _backgroundFade = Duration(milliseconds: 400);
 
   Future<void> _loadDetails() async {
+    // Asked alongside the details, so it's there when they are.
+    final watching = _watching;
+    if (watching != null) {
+      unawaited(
+          TMDBService().seasonPicture(widget.movie.id, watching.season));
+    }
     Movie? d;
     try {
       d = await TMDBService().getDetails(
@@ -738,34 +918,23 @@ class _DetailsScreenState extends State<DetailsScreen> {
 
       // A series opens on the season of the episode being watched (see
       // _watching), else its first.
-      if (_details?.type == 'tv' &&
-          _details?.seasons != null &&
-          _details!.seasons!.isNotEmpty) {
-        final seasons = _details!.seasons!;
-        final watchingSeason = _watching?.season;
-        _selectedSeason = seasons
-                .where((s) => s.seasonNumber == watchingSeason)
-                .firstOrNull ??
-            seasons.firstWhere(
-              (s) => s.seasonNumber == 1,
-              orElse: () => seasons.firstWhere(
-                (s) => s.seasonNumber > 0,
-                orElse: () => seasons.first,
-              ),
-            );
-      }
+      _selectedSeason = openingSeason(_details!) ?? _selectedSeason;
     });
 
     // Keeps downloading after the page is shown; the page's own image
     // widgets pick up the same downloads rather than starting again. Done
     // (or failed, or given up on) → the background fades in.
-    final header = _preloadHeader(_details!)
+    final header = _chooseHeader(_details!)
+        .then<void>((_) => mounted ? _preloadHeader(_details!) : null)
         .timeout(const Duration(seconds: 15))
         .catchError((_) {})
         .whenComplete(() {
       if (mounted && !_backgroundReady) {
         setState(() => _backgroundReady = true);
       }
+      if (mounted) unawaited(_readBrightness());
+      // If it was slow, or another season was started meanwhile.
+      if (mounted) unawaited(_showSeasonPicture());
     });
     try {
       await Future.wait([
@@ -1279,6 +1448,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
                                 child: Stack(
                                   fit: StackFit.expand,
                                   children: [
+                                    if (_headerChosen) ...[
                                     // Stopping a little short of the box's
                                     // bottom, under the shading's solid
                                     // black: the parallax leaves that edge
@@ -1291,8 +1461,10 @@ class _DetailsScreenState extends State<DetailsScreen> {
                                       left: 0,
                                       right: 0,
                                       bottom: 8,
-                                      child:
-                                          ArtworkGlow(url: _headerImageFor(m)),
+                                      child: _fadeToNext(
+                                          _headerImageFor(m),
+                                          ArtworkGlow(
+                                              url: _headerImageFor(m))),
                                     ),
                                     // The picture melts into the glow
                                     // rather than fading to black.
@@ -1306,7 +1478,9 @@ class _DetailsScreenState extends State<DetailsScreen> {
                                         // Full-width parallax header — like the home hero banners, this
                                         // renders large enough that TMDB's standard w1280 backdrop tier
                                         // can look soft, so it uses the full-resolution source.
-                                        child: _headerImageFor(m)
+                                        child: _fadeToNext(
+                                            _headerImageFor(m),
+                                            _headerImageFor(m)
                                                 .toLowerCase()
                                                 .endsWith('.svg')
                                             ? ShaderMask(
@@ -1342,9 +1516,10 @@ class _DetailsScreenState extends State<DetailsScreen> {
                                                 alignment: _usesPosterHeader(m)
                                                     ? const Alignment(0, -0.4)
                                                     : Alignment.center,
-                                              ),
+                                              )),
                                       ),
                                     ),
+                                    ],
                                     // Shading moves with the image: darker
                                     // where the title, buttons and synopsis
                                     // sit over the glow, then to black.
@@ -1375,6 +1550,25 @@ class _DetailsScreenState extends State<DetailsScreen> {
                           ],
                         ),
                       ),
+                    ),
+                  ),
+                  // What the phone's clock and icons are over (the system
+                  // looks for this under them).
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    height: MediaQuery.paddingOf(context).top,
+                    child: ValueListenableBuilder<bool>(
+                      valueListenable: _darkClock,
+                      builder: (context, dark, child) =>
+                          AnnotatedRegion<SystemUiOverlayStyle>(
+                        value: dark
+                            ? PictureBrightness.darkClock
+                            : AppTheme.systemUiStyle,
+                        child: child!,
+                      ),
+                      child: const SizedBox.expand(),
                     ),
                   ),
                   CustomScrollView(
@@ -2688,7 +2882,7 @@ class _TorrentQualitySelectorSheetState
     // space — growing smoothly as the qualities load in.
     if (widget.header != null || widget.backgroundImage != null) {
       return EpisodeSheetFrame(
-        frosted: true,
+        plain: true,
         image: widget.backgroundImage,
         child: ConstrainedBox(
           constraints: BoxConstraints(
@@ -3188,8 +3382,9 @@ class _PillInk extends StatelessWidget {
 }
 
 /// The Play button's colour while the page checks whether the film can be
-/// played: a light grey, so the light sweeping across it shows.
-const _checkingBase = Color(0xFFD4D4D4);
+/// played: grey, so the light sweeping across it shows (lighter, #D4D4D4, it
+/// hardly did: owner, 1 Jan 2027).
+const _checkingBase = Color(0xFFA0A0A0);
 
 /// A soft light sweeping across the Play button while the page checks
 /// whether the film can be played, as Home's loading shimmer does: under

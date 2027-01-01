@@ -1,3 +1,6 @@
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'glass_blur.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -9,6 +12,7 @@ import '../services/app_mode_service.dart';
 import '../screens/search_screen.dart';
 import '../screens/favorites_screen.dart';
 import 'mode_switcher_dialog.dart';
+import 'picture_brightness.dart';
 import 'floating_bottom_nav_bar.dart';
 
 class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
@@ -31,6 +35,10 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
   /// The home's scroll: the logo scrolls away with the page (ScrollsAway).
   final ScrollController? logoScroll;
 
+  /// The home's: how strongly its logo needs a shadow over the picture
+  /// under it.
+  final LogoShade? logoShade;
+
   const CustomAppBar({
     super.key,
     this.title,
@@ -49,6 +57,7 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
     this.titleSpacing,
     this.leadingWidth,
     this.logoScroll,
+    this.logoShade,
   });
 
   @override
@@ -65,6 +74,17 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
     if (view == null) return false;
     return view.physicalSize.width / view.devicePixelRatio > kTopNavBreakpoint;
   }
+
+  static const double _logoHeight = 32;
+  static const double homeLogoLeft = 24;
+
+  /// Where the phone home's logo is on the screen, before it's scrolled.
+  static Rect homeLogoRect(BuildContext context) => Rect.fromLTWH(
+      homeLogoLeft,
+      MediaQuery.viewPaddingOf(context).top +
+          (kToolbarHeight - _logoHeight) / 2,
+      _logoHeight * 2, // about what both logos are
+      _logoHeight);
 
   /// Renders the brand wordmark with a drop shadow shaped like the actual
   /// letterforms, not a rectangular box — a plain BoxShadow only shadows a
@@ -86,7 +106,7 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
     final ramen = AppModeService().currentMode.value == AppMode.anime;
     Widget logo({Color? shadowTint}) => SvgPicture.asset(
           ramen ? AppMode.anime.logoAsset : 'assets/logo.svg',
-          height: 32,
+          height: _logoHeight,
           renderingStrategy: RenderingStrategy.raster,
           colorFilter: ramen && shadowTint == null
               ? null
@@ -102,6 +122,14 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
       // shadow where its offset pushes it past them. Let it show.
       clipBehavior: Clip.none,
       children: [
+        if (logoShade != null)
+          Positioned.fill(
+            child: LogoShadow(
+              asset: ramen ? AppMode.anime.logoAsset : 'assets/logo.svg',
+              height: _logoHeight,
+              strength: logoShade!,
+            ),
+          ),
         Positioned(
           top: 1.5,
           left: 0.5,
@@ -120,7 +148,7 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
 
     final inColumn = SideColumnScope.inColumn(context);
 
-    return AppBar(
+    final bar = AppBar(
       // In the side column, 76: its 44 back button 16 from the top, as
       // from the side (80 lines a wide window's bar up with the tab
       // buttons, which the column sits below).
@@ -175,6 +203,9 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
         if (wide) SizedBox(width: topNavWidth(context) + kTopNavRight + 8),
       ],
     );
+    // See-through on Home: the picture under it says whether the phone's
+    // clock is dark, where an AppBar always says so itself.
+    return logoScroll == null ? bar : ClockFromBelow(child: bar);
   }
 
   List<Widget> _actions(BuildContext context) {
@@ -212,6 +243,137 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
             ),
           const SizedBox(width: 16),
         ];
+  }
+}
+
+/// A soft dark shadow in the shape of [asset]'s letters, [strength] (0 to
+/// 1) of it showing, easing as that changes: for a logo over a bright
+/// picture. Drawn once, when it's first needed, and kept as a picture: a
+/// live blur would cost on every frame.
+class LogoShadow extends StatefulWidget {
+  final String asset;
+  final double height;
+  final ValueListenable<double> strength;
+
+  const LogoShadow({
+    super.key,
+    required this.asset,
+    required this.height,
+    required this.strength,
+  });
+
+  @override
+  State<LogoShadow> createState() => _LogoShadowState();
+}
+
+class _LogoShadowState extends State<LogoShadow>
+    with SingleTickerProviderStateMixin {
+  // Room round the letters for the blur.
+  static const _room = 36.0;
+
+  late final _opacity = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 450));
+  ui.Image? _shadow;
+  String? _drawn;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.strength.addListener(_update);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _update();
+  }
+
+  @override
+  void didUpdateWidget(LogoShadow old) {
+    super.didUpdateWidget(old);
+    if (old.strength != widget.strength) {
+      old.strength.removeListener(_update);
+      widget.strength.addListener(_update);
+    }
+    _update();
+  }
+
+  @override
+  void dispose() {
+    widget.strength.removeListener(_update);
+    _opacity.dispose();
+    _shadow?.dispose();
+    super.dispose();
+  }
+
+  void _update() {
+    final strength = widget.strength.value;
+    if (strength > 0 && _drawn != widget.asset) _draw();
+    _opacity.animateTo(strength, curve: Curves.easeOut);
+  }
+
+  Future<void> _draw() async {
+    final asset = _drawn = widget.asset;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final ui.Image image;
+    try {
+      final logo = await vg.loadPicture(SvgAssetLoader(asset), null);
+      final scale = widget.height / logo.size.height;
+      final size = Size(logo.size.width * scale + _room * 2,
+          widget.height + _room * 2);
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder)..scale(dpr);
+      // A wide, faint one for the picture round the letters and a close,
+      // darker one for their edges.
+      for (final (blur, dark) in const [(9.0, 0.8), (2.5, 0.6)]) {
+        canvas.saveLayer(
+          Offset.zero & size,
+          Paint()
+            ..imageFilter = ui.ImageFilter.blur(
+                sigmaX: blur, sigmaY: blur, tileMode: TileMode.decal)
+            ..colorFilter = ColorFilter.mode(
+                Colors.black.withValues(alpha: dark), BlendMode.srcIn),
+        );
+        canvas
+          ..translate(_room, _room + 1)
+          ..scale(scale)
+          ..drawPicture(logo.picture)
+          ..restore();
+      }
+      final picture = recorder.endRecording();
+      image = await picture.toImage(
+          (size.width * dpr).ceil(), (size.height * dpr).ceil());
+      picture.dispose();
+      logo.picture.dispose();
+    } catch (_) {
+      return; // The logo has its thin shadow all the same.
+    }
+    if (!mounted || asset != widget.asset) {
+      image.dispose();
+      return;
+    }
+    setState(() {
+      _shadow?.dispose();
+      _shadow = image;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final shadow = _shadow;
+    if (shadow == null) return const SizedBox.shrink();
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned(
+          left: -_room,
+          top: -_room,
+          right: -_room,
+          bottom: -_room,
+          child: RawImage(image: shadow, fit: BoxFit.fill, opacity: _opacity),
+        ),
+      ],
+    );
   }
 }
 

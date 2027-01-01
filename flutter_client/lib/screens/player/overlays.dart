@@ -381,7 +381,7 @@ extension _PlayerOverlays on _PlayerScreenState {
         child: PlayerSettingsPanel(
           // Fresh for each menu, so switching straight to another
           // (see _toggleSettingsPanel) opens that one, by its button.
-          key: ValueKey(_settingsPanelInitialView),
+          key: ValueKey(_settingsPanelView),
           availableSubtitles: _availableSubtitles,
           selectedSubtitle: _selectedSubtitle,
           sinhalaProgress: _sinhala?.progress.value,
@@ -390,10 +390,6 @@ extension _PlayerOverlays on _PlayerScreenState {
           isLoadingSubtitles: _isLoadingSubtitles,
           // A language, or off: which copy of it is the app's to pick
           // (the best timed one), and to swap if another fits better.
-          subtitleSyncing: _subtitlesSyncing,
-          // (The video's own subtitles too: they can be out of time.)
-          onResyncSubtitles:
-              _selectedSubtitle == null ? null : _resyncSubtitles,
           onSubtitleSelected: (track) {
             final copy = track == null
                 ? null
@@ -420,7 +416,7 @@ extension _PlayerOverlays on _PlayerScreenState {
           subtitleFitNote: _subtitleFitNote,
           subtitleFollows: _subtitleFollows,
           anchorCenterX: _settingsPanelAnchorX,
-          initialView: _settingsPanelInitialView,
+          view: _settingsPanelView,
           closeRequests: _settingsCloseRequests,
           // Level with the episode panel's foot on a wide window.
           bottom: playerIsWide(context)

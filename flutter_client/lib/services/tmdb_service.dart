@@ -1,3 +1,4 @@
+import 'dart:convert' show jsonDecode;
 import 'dart:math' as math;
 import 'dart:async' show TimeoutException, unawaited;
 import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
@@ -188,6 +189,92 @@ class TMDBService {
       print('TMDB Trending Error: $e');
       return [];
     }
+  }
+
+  /// The best-rated films and series of all time, by enough people to
+  /// count (with fewer, little-known ones came out on top), a film and a
+  /// series in turn: Popcorn's Top Rated row. Empty if TMDB couldn't be
+  /// asked.
+  Future<List<Movie>> topRated() async {
+    const key = 'top_rated';
+    if (_cache.containsKey(key) && _cache[key]!.isValid(60)) {
+      return _cache[key]!.data as List<Movie>;
+    }
+    try {
+      final response = await _dio
+          .get(_topRatedUrl)
+          .timeout(const Duration(seconds: 6));
+      final movies = topRatedByImdb(response.data);
+      if (movies.length >= 20) {
+        _cache[key] = _CacheEntry(movies);
+        return movies;
+      }
+    } catch (e) {
+      print('IMDb top rated error: $e');
+    }
+    // Not to be had: TMDB's own order.
+    Future<List<Movie>> best(String type, int votes) async {
+      final pages = await Future.wait([
+        for (final page in [1, 2])
+          _dio.get(
+            '$_baseUrl/discover/$type',
+            queryParameters: {
+              'api_key': _apiKey,
+              'page': page,
+              'sort_by': 'vote_average.desc',
+              'vote_count.gte': votes,
+              'include_adult': false,
+            },
+          ),
+      ]);
+      return [
+        for (final response in pages) ...(response.data['results'] as List),
+      ]
+          .where((m) => !isUnsuitable(m as Map) && isOut(m))
+          .map((m) =>
+              _formatMovie({...m as Map<String, dynamic>, 'media_type': type}))
+          .whereType<Movie>()
+          .toList();
+    }
+
+    try {
+      final lists = await Future.wait([best('movie', 8000), best('tv', 2000)]);
+      final movies = inTurn(lists[0], lists[1]);
+      _cache[key] = _CacheEntry(movies);
+      return movies;
+    } catch (e) {
+      print('TMDB top rated error: $e');
+      return [];
+    }
+  }
+
+  static const _topRatedUrl =
+      'https://popcorn-organization.github.io/popcorn/top-rated.json';
+
+  /// The Top Rated row from the website's list: its films and its series,
+  /// each already in the order of their IMDb rating, in turn.
+  @visibleForTesting
+  List<Movie> topRatedByImdb(dynamic data) {
+    if (data is String) data = jsonDecode(data);
+    if (data is! Map) return const [];
+    List<Movie> of(dynamic list) => [
+          for (final m in list is List ? list.whereType<Map>() : const <Map>[])
+            if (!isUnsuitable(m) && isOut(m))
+              _formatMovie(Map<String, dynamic>.from(m)),
+        ].whereType<Movie>().toList();
+    return inTurn(of(data['movies']), of(data['series']));
+  }
+
+  /// One of [a], one of [b], and so on; once either runs out, the rest of
+  /// the other. Each title once (a page can repeat one).
+  static List<Movie> inTurn(List<Movie> a, List<Movie> b) {
+    final seen = <String>{};
+    return [
+      for (var i = 0; i < a.length || i < b.length; i++) ...[
+        if (i < a.length && seen.add(a[i].storageKey)) a[i],
+        if (i < b.length && seen.add(b[i].storageKey)) b[i],
+      ],
+    ];
   }
 
   /// Anime ([isAnime]) series ([type] 'tv') or films ('movie') from
@@ -1876,6 +1963,48 @@ class TMDBService {
       return null;
     }
   }
+
+  // Show and season → its picture (see seasonPicture), asked once a run.
+  final Map<String, Future<String?>> _seasonPictures = {};
+
+  /// Season [season] of show [tvId]'s best poster without words on it, for
+  /// the top of the title page (TMDB has no wide pictures of seasons).
+  /// Null when it has none sharp enough, or TMDB couldn't be asked (then
+  /// it's asked again next time).
+  Future<String?> seasonPicture(String tvId, int season) {
+    final key = '${tvId}_$season';
+    return _seasonPictures[key] ??= () async {
+      try {
+        final response = await _dio.get(
+          '$_baseUrl/tv/$tvId/season/$season/images',
+          queryParameters: {
+            'api_key': _apiKey,
+            'include_image_language': 'null',
+          },
+        );
+        final best = bestSeasonPicture(response.data['posters']);
+        return best == null ? null : '$_imageBase$best';
+      } catch (e) {
+        // TMDB doesn't have this season (an anime split into seasons by
+        // _splitSeasons): that won't change.
+        if (e is! DioException || e.response?.statusCode != 404) {
+          _seasonPictures.remove(key);
+        }
+        return null;
+      }
+    }();
+  }
+
+  /// The path of the best of a season's [posters] (TMDB's list) without
+  /// words, at least 1000 wide: it fills a phone's width.
+  @visibleForTesting
+  static String? bestSeasonPicture(dynamic posters) => _sharpestOfBest([
+        for (final p in posters is List ? posters.whereType<Map>() : const <Map>[])
+          if (p['iso_639_1'] == null &&
+              p['file_path'] is String &&
+              ((p['width'] as num?) ?? 0) >= 1000)
+            p,
+      ])?['file_path'] as String?;
 
   Future<List<Episode>> _seasonEpisodes(String tvId, int seasonNumber) async {
     final key = 'season_${tvId}_$seasonNumber';

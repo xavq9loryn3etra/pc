@@ -13,7 +13,7 @@ import 'glass_dialog.dart' show showGlassSheet;
 import 'movie_poster.dart';
 import 'tv_focus.dart';
 
-/// A person's page, as a bottom sheet in the quality popup's frosted style
+/// A person's page, as a bottom sheet in the quality popup's plain black style
 /// ([EpisodeSheetFrame]): a scene from the title they're best known for
 /// across the top, melting into the sheet, their portrait in a circle over
 /// its foot, their name, what they do and where from, when they were born,
@@ -145,7 +145,7 @@ class _PersonSheetState extends State<PersonSheet> {
   @override
   Widget build(BuildContext context) {
     return EpisodeSheetFrame(
-      frosted: true,
+      plain: true,
       image: widget.member.profileUrl,
       // Tall from the start, not sized to its page: working out the page's
       // height meant building every poster as it loaded — some sixty at

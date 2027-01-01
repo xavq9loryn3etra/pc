@@ -256,8 +256,7 @@ class PlainGlassScope extends StatelessWidget {
   const PlainGlassScope({super.key, required this.child});
 
   static bool of(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<_PlainGlass>()?.plain ??
-      false;
+      context.dependOnInheritedWidgetOfExactType<_PlainGlass>()?.plain ?? false;
 
   @override
   Widget build(BuildContext context) {
@@ -406,42 +405,46 @@ class GlassSwitch extends StatelessWidget {
       child: Opacity(
         opacity: onChanged == null ? 0.4 : 1,
         child: MouseRegion(
-        cursor: onChanged == null
-            ? SystemMouseCursors.basic
-            : SystemMouseCursors.click,
-        child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onChanged == null ? null : () => onChanged(!value),
-        child: Padding(
-          padding: const EdgeInsets.all(8),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(16),
-            child: GlassBlur(
-              reducedTint: Colors.black,
-              child: AnimatedContainer(
-                duration: _duration,
-                curve: Curves.easeOut,
-                width: 52,
-                height: 32,
-                padding: const EdgeInsets.all(3),
-                decoration: ShapeDecoration(
-                  color: value ? (activeColor ?? AppTheme.accent) : glassTint(context),
-                  shape: StadiumBorder(
-                    side: BorderSide(
-                        color: value ? Colors.transparent : kGlassEdge),
-                  ),
-                ),
-                child: AnimatedAlign(
-                  duration: _duration,
-                  curve: Curves.easeOut,
-                  alignment:
-                      value ? Alignment.centerRight : Alignment.centerLeft,
-                  child: Container(
-                    width: 26,
-                    height: 26,
-                    decoration: BoxDecoration(
-                      color: value ? Colors.black : Colors.white,
-                      shape: BoxShape.circle,
+          cursor: onChanged == null
+              ? SystemMouseCursors.basic
+              : SystemMouseCursors.click,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onChanged == null ? null : () => onChanged(!value),
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: GlassBlur(
+                  reducedTint: Colors.black,
+                  child: AnimatedContainer(
+                    duration: _duration,
+                    curve: Curves.easeOut,
+                    width: 52,
+                    height: 32,
+                    padding: const EdgeInsets.all(3),
+                    decoration: ShapeDecoration(
+                      color: value
+                          ? (activeColor ?? AppTheme.accent)
+                          : glassTint(context),
+                      shape: StadiumBorder(
+                        side: BorderSide(
+                            color: value ? Colors.transparent : kGlassEdge),
+                      ),
+                    ),
+                    child: AnimatedAlign(
+                      duration: _duration,
+                      curve: Curves.easeOut,
+                      alignment:
+                          value ? Alignment.centerRight : Alignment.centerLeft,
+                      child: Container(
+                        width: 26,
+                        height: 26,
+                        decoration: BoxDecoration(
+                          color: value ? Colors.black : Colors.white,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -449,8 +452,6 @@ class GlassSwitch extends StatelessWidget {
             ),
           ),
         ),
-      ),
-      ),
       ),
     );
   }
@@ -484,11 +485,6 @@ class GlassPillButton extends StatelessWidget {
   /// Ask's own button is — "being taken care of", not "wait, loading".
   final bool busy;
 
-  /// Its icon turns into a small spinner (the player's Subtitles, or
-  /// Settings on a phone, while the subtitles are being synced: owner, 12
-  /// Dec 2026 — seen without opening the menu).
-  final bool loading;
-
   /// Shares its backdrop with the other grouped glass (see
   /// [GlassBlur.grouped]): for rows of glass that don't overlap, over
   /// moving video (the player's controls) — one capture of the video
@@ -501,6 +497,14 @@ class GlassPillButton extends StatelessWidget {
   /// 2027: bare, it looked stuck on, with a big gap after the label).
   final Widget? action;
 
+  /// A circle with just the icon, where there's no room for the label (see
+  /// [labelsThatFit]); the label is still read out, and its tooltip.
+  final bool iconOnly;
+
+  /// What [iconOnly]'s circle shows in place of [icon] (the player's
+  /// quality: QualityIcon).
+  final Widget? iconWidget;
+
   const GlassPillButton({
     super.key,
     this.icon,
@@ -511,17 +515,76 @@ class GlassPillButton extends StatelessWidget {
     this.large,
     this.progress,
     this.busy = false,
-    this.loading = false,
     this.grouped = false,
     this.action,
-  });
+    this.iconOnly = false,
+    this.iconWidget,
+  }) : assert(icon != null || iconWidget != null || !iconOnly);
 
   static const _shape = StadiumBorder();
+
+  static TextStyle _labelStyle(bool wide) => TextStyle(
+        color: Colors.white,
+        fontSize: wide ? 14.5 : 12.5,
+        fontWeight: FontWeight.w600,
+      );
+
+  /// The label's style as it's drawn: a Material's text, which the pill is
+  /// in, with its own over it.
+  static TextStyle _styleInside(BuildContext context, bool wide) =>
+      (Theme.of(context).textTheme.bodyMedium ?? const TextStyle())
+          .merge(_labelStyle(wide));
+
+  /// How tall a pill is inside its edge, and so an [iconOnly] one's
+  /// diameter.
+  static double _insideHeight(BuildContext context, bool wide) {
+    final text = TextPainter(
+      text: TextSpan(text: 'A', style: _styleInside(context, wide)),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final height =
+        math.max(text.height, wide ? 20.0 : 16.0) + (wide ? 11 : 8) * 2;
+    text.dispose();
+    return height;
+  }
+
+  /// An [iconOnly] one's width.
+  static double circleWidth(BuildContext context) =>
+      _insideHeight(context, MediaQuery.sizeOf(context).width >= 900) + 2;
+
+  /// How many of a row's pills (each an icon and a label; [labels] in the
+  /// order they're to lose them, last first) can show their label in
+  /// [width], with [gap] between them and [other] taken by the rest.
+  static int labelsThatFit(
+    BuildContext context,
+    List<String> labels, {
+    required double width,
+    required double gap,
+    double other = 0,
+  }) {
+    final wide = MediaQuery.sizeOf(context).width >= 900;
+    final icon = wide ? 20.0 : 16.0;
+    final bare = circleWidth(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    var used = other + gap * (labels.length - 1) + bare * labels.length;
+    for (var i = 0; i < labels.length; i++) {
+      final text = TextPainter(
+        text: TextSpan(text: labels[i], style: _styleInside(context, wide)),
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+      )..layout();
+      used += icon + (wide ? 8 + 36 : 6 + 28) + 2 + text.width - bare;
+      text.dispose();
+      if (used > width) return i;
+    }
+    return labels.length;
+  }
 
   @override
   Widget build(BuildContext context) {
     final wide = large ?? MediaQuery.sizeOf(context).width >= 900;
-    return Opacity(
+    final pill = Opacity(
       opacity: onPressed == null ? 0.4 : 1,
       child: Stack(
         children: [
@@ -551,81 +614,68 @@ class GlassPillButton extends StatelessWidget {
                   children: [
                     // Busy: the orb itself, over the glass, under the label.
                     Positioned.fill(child: BusyOrb(on: busy, spill: false)),
-                    _withAction(wide, Material(
-                      type: MaterialType.transparency,
-                      shape: _shape,
-                      child: InkWell(
-                        mouseCursor: WidgetStateMouseCursor.clickable,
-                        customBorder: _shape,
-                        onTap: onPressed,
-                        child: _withFill(Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            wide ? 18 : 14,
-                            wide ? 11 : 8,
-                            action != null
-                                ? (wide ? 12 : 9)
-                                : (wide ? 18 : 14),
-                            wide ? 11 : 8,
-                          ),
-                          // Grows and shrinks smoothly when its label changes
-                          // ("Subtitles" ↔ "Syncing…").
-                          child: AnimatedSize(
-                            duration: const Duration(milliseconds: 220),
-                            curve: Curves.easeOutCubic,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (icon != null) ...[
-                                  SizedBox.square(
-                                    dimension: wide ? 20 : 16,
-                                    child: AnimatedSwitcher(
-                                      duration:
-                                          const Duration(milliseconds: 200),
-                                      child: loading
-                                          ? Padding(
-                                              key: const ValueKey('loading'),
-                                              padding: EdgeInsets.all(
-                                                  wide ? 2.5 : 2),
-                                              child:
-                                                  const CircularProgressIndicator(
-                                                strokeWidth: 2,
-                                                color: Colors.white,
-                                              ),
-                                            )
-                                          : Icon(icon,
-                                              key: const ValueKey('icon'),
-                                              color: Colors.white,
-                                              size: wide ? 20 : 16,
-                                              shadows: busy
-                                                  ? kOnOrbShadows
-                                                  : null),
+                    _withAction(
+                        wide,
+                        Material(
+                          type: MaterialType.transparency,
+                          shape: _shape,
+                          child: InkWell(
+                            mouseCursor: WidgetStateMouseCursor.clickable,
+                            customBorder: _shape,
+                            onTap: onPressed,
+                            child: iconOnly
+                                ? _circle(context, wide)
+                                : _withFill(Padding(
+                                    padding: EdgeInsets.fromLTRB(
+                                      wide ? 18 : 14,
+                                      wide ? 11 : 8,
+                                      action != null
+                                          ? (wide ? 12 : 9)
+                                          : (wide ? 18 : 14),
+                                      wide ? 11 : 8,
                                     ),
-                                  ),
-                                  SizedBox(width: wide ? 8 : 6),
-                                ],
-                                Text(
-                                  label,
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: wide ? 14.5 : 12.5,
-                                    fontWeight: FontWeight.w600,
-                                    shadows: busy ? kOnOrbShadows : null,
-                                  ),
-                                ),
-                                if (trailingIcon != null) ...[
-                                  SizedBox(width: wide ? 6 : 4),
-                                  Icon(
-                                    trailingIcon,
-                                    color: Colors.white70,
-                                    size: wide ? 20 : 16,
-                                  ),
-                                ],
-                              ],
-                            ),
+                                    // Grows and shrinks smoothly when its label changes
+                                    // ("Subtitles" ↔ "Syncing…").
+                                    child: AnimatedSize(
+                                      duration:
+                                          const Duration(milliseconds: 220),
+                                      curve: Curves.easeOutCubic,
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          if (icon != null) ...[
+                                            SizedBox.square(
+                                              dimension: wide ? 20 : 16,
+                                              child: Icon(icon,
+                                                  color: Colors.white,
+                                                  size: wide ? 20 : 16,
+                                                  shadows: busy
+                                                      ? kOnOrbShadows
+                                                      : null),
+                                            ),
+                                            SizedBox(width: wide ? 8 : 6),
+                                          ],
+                                          Text(
+                                            label,
+                                            style: _labelStyle(wide).copyWith(
+                                                shadows: busy
+                                                    ? kOnOrbShadows
+                                                    : null),
+                                          ),
+                                          if (trailingIcon != null) ...[
+                                            SizedBox(width: wide ? 6 : 4),
+                                            Icon(
+                                              trailingIcon,
+                                              color: Colors.white70,
+                                              size: wide ? 20 : 16,
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                  )),
                           ),
                         )),
-                      ),
-                    )),
                   ],
                 ),
               ),
@@ -634,6 +684,9 @@ class GlassPillButton extends StatelessWidget {
         ],
       ),
     );
+    return iconOnly
+        ? Tooltip(message: label, excludeFromSemantics: true, child: pill)
+        : pill;
   }
 }
 
@@ -691,6 +744,21 @@ class _BusyOrbState extends State<BusyOrb> {
 }
 
 extension on GlassPillButton {
+  /// [GlassPillButton.iconOnly]'s inside.
+  Widget _circle(BuildContext context, bool wide) => SizedBox.square(
+        dimension: GlassPillButton._insideHeight(context, wide),
+        child: Semantics(
+          label: label,
+          child: Center(
+            child: iconWidget ??
+                Icon(icon,
+                    color: Colors.white,
+                    size: wide ? 20 : 16,
+                    shadows: busy ? kOnOrbShadows : null),
+          ),
+        ),
+      );
+
   /// [button] with [GlassPillButton.action] beside it, when set: its own
   /// button, not one inside the other (a TV remote goes from one to the
   /// next).

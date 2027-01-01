@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart' show launchUrl;
 import '../services/app_update_service.dart';
 import '../services/feature_flags_service.dart';
 import '../services/update_installer.dart';
+import '../widgets/frosted_logo_layout.dart';
 import '../widgets/glass_blur.dart' show GlassCircleButton;
 import '../widgets/release_notes_box.dart';
 import '../widgets/status_screen.dart';
@@ -53,10 +54,23 @@ class UpdateOverlay extends StatefulWidget {
   static const _smallMessage =
       'A small update with fixes. Your lists and history stay.';
 
+  static bool _openingSmall = false;
+
   /// Opens the small update's page over the whole app (not inside a wide
   /// window's side column).
-  static Future<void> openSmall(BuildContext context, AppUpdate update) {
-    return Navigator.of(context, rootNavigator: true).push(
+  static Future<void> openSmall(BuildContext context, AppUpdate update) async {
+    // A second tap during the wait below mustn't open it twice.
+    if (_openingSmall) return;
+    _openingSmall = true;
+    try {
+      // Usually done already, by Settings' card: then no wait at all.
+      await FrostedLogoLayout.precache(context)
+          .timeout(const Duration(milliseconds: 300), onTimeout: () {});
+    } finally {
+      _openingSmall = false;
+    }
+    if (!context.mounted) return;
+    await Navigator.of(context, rootNavigator: true).push(
       MaterialPageRoute<void>(
         builder: (_) => UpdateOverlay.small(
           version: update.version,
@@ -166,6 +180,8 @@ class _UpdateOverlayState extends State<UpdateOverlay>
     final screen = StatusScreen(
       title: small == null ? 'A New Version' : 'Popcorn $small',
       highlight: 'Is Ready.',
+      // Black around the logo (owner, 1 Jan 2027).
+      frosted: false,
       notes: releases.isEmpty
           ? null
           : ReleaseNotesBox(releases: releases, large: large),

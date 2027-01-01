@@ -26,33 +26,37 @@ class FrostedLogoLayout extends StatelessWidget {
   /// left. Otherwise the words are as tall as they need.
   final bool fitWords;
 
+  /// Whether the wall shows, frosted, around the logo. If not, that's solid
+  /// black: the update's screen (owner, 1 Jan 2027), whose frost, a blur
+  /// over the whole screen, made it stutter as it opened.
+  final bool frosted;
+
   const FrostedLogoLayout({
     super.key,
     required this.details,
     required this.opacity,
     this.fitWords = false,
+    this.frosted = true,
   });
 
-  @override
-  Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    final padding = MediaQuery.paddingOf(context);
-    final sideBySide = size.width >= 900 && size.width > size.height;
-    // A tablet held upright: phone-sized words look lost on it.
-    final large = sideBySide || size.width >= 700;
+  static bool _sideBySide(Size size) =>
+      size.width >= 900 && size.width > size.height;
 
-    final Rect logoRect;
-    if (sideBySide) {
+  // A tablet held upright: phone-sized words look lost on it.
+  static bool _large(Size size) => _sideBySide(size) || size.width >= 700;
+
+  static Rect _logoRect(Size size, EdgeInsets padding) {
+    if (_sideBySide(size)) {
       final frostWidth = size.width * 0.55;
       final side = math.min(frostWidth * 0.7, size.height * 0.62);
-      logoRect = Rect.fromCenter(
+      return Rect.fromCenter(
         center: Offset(frostWidth / 2, size.height / 2),
         width: side,
         height: side,
       );
     } else {
       final side = math.min(size.width * 0.8, size.height * 0.42);
-      logoRect = Rect.fromCenter(
+      return Rect.fromCenter(
         center: Offset(
           size.width / 2,
           // A little above a third of the way down, well clear of the
@@ -63,6 +67,31 @@ class FrostedLogoLayout extends StatelessWidget {
         height: side,
       );
     }
+  }
+
+  /// The artwork's size: smaller where the logo is smaller, so a good few
+  /// posters still show through it. With movies and anime, sized so exactly
+  /// two rows fill the logo: one of each.
+  static double _wallScale(Size size, Rect logoRect) => PosterWall.twoKinds
+      ? logoRect.height / (2 * PosterWall.rowExtent)
+      : (_sideBySide(size) ? 1.0 : (_large(size) ? 0.8 : 0.6));
+
+  /// Gets the artwork ready, so a page in this look is whole as it slides
+  /// in, its posters not appearing one by one.
+  static Future<void> precache(BuildContext context) async {
+    final size = MediaQuery.sizeOf(context);
+    await PosterWall.precache(context,
+        _wallScale(size, _logoRect(size, MediaQuery.paddingOf(context))));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final padding = MediaQuery.paddingOf(context);
+    final sideBySide = _sideBySide(size);
+    final large = _large(size);
+
+    final logoRect = _logoRect(size, padding);
 
     final words = details(context, sideBySide, large);
 
@@ -70,20 +99,24 @@ class FrostedLogoLayout extends StatelessWidget {
       backgroundColor: Colors.black,
       body: Stack(
         children: [
-          // Smaller artwork where the logo is smaller, so a good few
-          // posters still show through it.
           Positioned.fill(
-            child: PosterWall(
-              // With movies and anime, sized so exactly two rows fill the
-              // logo: one of each.
-              scale: PosterWall.twoKinds
-                  ? logoRect.height / (2 * PosterWall.rowExtent)
-                  : (sideBySide ? 1.0 : (large ? 0.8 : 0.6)),
-              // A row of movies through the middle of the logo.
-              focus: logoRect.center.dy / size.height,
+            // Without frost only the logo's box is ever seen: nothing else
+            // of the wall is drawn.
+            child: ClipRect(
+              clipper: frosted ? null : _BoxClipper(logoRect),
+              child: PosterWall(
+                scale: _wallScale(size, logoRect),
+                // A row of movies through the middle of the logo.
+                focus: logoRect.center.dy / size.height,
+              ),
             ),
           ),
 
+          if (!frosted)
+            Positioned.fill(
+              child: CustomPaint(painter: _BlackAroundLogo(logoRect)),
+            )
+          else ...[
           // Frost over the whole wall, with the icon's silhouette left
           // clear. Where the phone has the app's glass turned down (too
           // slow, saving power, or a TV), solid black stands in for the
@@ -132,6 +165,7 @@ class FrostedLogoLayout extends StatelessWidget {
               ),
             ),
           ),
+          ],
 
           if (sideBySide)
             Positioned(
@@ -195,4 +229,33 @@ class _FrostClipper extends CustomClipper<Path> {
 
   @override
   bool shouldReclip(_FrostClipper old) => old.logoRect != logoRect;
+}
+
+/// Only [box], for the wall behind the black.
+class _BoxClipper extends CustomClipper<Rect> {
+  final Rect box;
+
+  const _BoxClipper(this.box);
+
+  @override
+  Rect getClip(Size size) => box;
+
+  @override
+  bool shouldReclip(_BoxClipper old) => old.box != box;
+}
+
+/// Solid black, the icon's silhouette in [logoRect] left clear.
+class _BlackAroundLogo extends CustomPainter {
+  final Rect logoRect;
+
+  const _BlackAroundLogo(this.logoRect);
+
+  @override
+  void paint(Canvas canvas, Size size) => canvas.drawPath(
+        _FrostClipper(logoRect).getClip(size),
+        Paint()..color = Colors.black,
+      );
+
+  @override
+  bool shouldRepaint(_BlackAroundLogo old) => old.logoRect != logoRect;
 }

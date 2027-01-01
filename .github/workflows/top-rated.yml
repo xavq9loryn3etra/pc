@@ -1,0 +1,53 @@
+name: Top Rated by IMDb
+
+# Popcorn's Top Rated row: well-known films and series in the order of their
+# IMDb rating (.github/scripts/top_rated.py), made once a week and put on
+# the public website as top-rated.json, which the app downloads. If it can't
+# be made, the last one stays.
+#
+# Secrets: RELEASES_TOKEN, as in publish-release.yml.
+on:
+  schedule:
+    - cron: '20 3 * * 1' # Mondays
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/top-rated.yml'
+      - '.github/scripts/top_rated.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: top-rated
+
+jobs:
+  make:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Make the list
+        run: |
+          TMDB_API_KEY="$(sed -n 's/^TMDB_API_KEY *= *//p' flutter_client/.env | tr -d '"\r')"
+          echo "::add-mask::$TMDB_API_KEY"
+          export TMDB_API_KEY
+          python3 .github/scripts/top_rated.py "$RUNNER_TEMP/top-rated.json"
+      - name: Put it on the public website
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          RELEASE_REPO: popcorn-organization/popcorn
+        run: |
+          new="$RUNNER_TEMP/top-rated.json"
+          args=(-f message="Top Rated, this week's"
+                -f content="$(base64 -w0 "$new")")
+          if remote="$(gh api "repos/$RELEASE_REPO/contents/docs/top-rated.json" 2> /dev/null)"; then
+            echo "$remote" | jq -r .content | base64 -d > "$RUNNER_TEMP/old.json"
+            if cmp -s "$new" "$RUNNER_TEMP/old.json"; then
+              echo "No change this week."
+              exit 0
+            fi
+            args+=(-f sha="$(echo "$remote" | jq -r .sha)")
+          fi
+          gh api -X PUT "repos/$RELEASE_REPO/contents/docs/top-rated.json" "${args[@]}" > /dev/null
+          echo "Published."

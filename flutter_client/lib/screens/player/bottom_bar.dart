@@ -433,136 +433,159 @@ extension _PlayerBottomBar on _PlayerScreenState {
         ),
       );
 
+  /// A button for each setting on every screen, a phone's too (owner, 1 Jan
+  /// 2027: no Settings menu). Quality is a circle with what's playing as an
+  /// icon; where the rest don't all fit, some are circles too: Video Size
+  /// first, then Next, Episodes and Audio.
   Widget _buildPlayerActions(
           {required bool wide, required bool nextEpisodePlayable}) =>
       Expanded(
-        child: Align(
-          alignment: Alignment.centerRight,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
+        child: LayoutBuilder(builder: (context, constraints) {
+          final audio = AudioLanguageService.appliesTo(widget.details);
+          final series = widget.details.type == 'tv';
+          const gap = 10.0;
+          final labels = [
+            'Subtitles',
+            if (audio) 'Audio',
+            if (series) ...['Episodes', 'Next'],
+            'Video Size',
+          ];
+          final fit = GlassPillButton.labelsThatFit(
+            context,
+            labels,
+            width: constraints.maxWidth,
+            gap: gap,
+            // Quality; the sync button in Subtitles, room for it kept
+            // though they're off (or the other buttons would change as
+            // they're turned on); full screen.
+            other: GlassPillButton.circleWidth(context) +
+                gap +
+                32 +
+                (WindowFullScreen.supported ? gap + (wide ? 42 : 34) : 0),
+          );
+          bool iconOnly(String label) => labels.indexOf(label) >= fit;
+          return Align(
             alignment: Alignment.centerRight,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (wide) ...[
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
                   _menuButton(GlassPillButton(
                     grouped: true,
                     key: _qualityButtonKey,
-                    icon: Icons.hd_rounded,
-                    // The quality playing.
-                    label: _qualityLabel,
+                    label: 'Quality: $_qualityLabel',
+                    iconOnly: true,
+                    iconWidget: QualityIcon(
+                      tier: StreamResolver.tierOf(_currentStream),
+                      size: MediaQuery.sizeOf(context).width >= 900 ? 20 : 16,
+                    ),
                     selected: _menuOpen('quality'),
                     onPressed: () =>
                         _toggleSettingsPanel('quality', _qualityButtonKey),
                   )),
                   // English or the original, for a
                   // title not made in English.
-                  if (AudioLanguageService.appliesTo(widget.details)) ...[
-                    const SizedBox(width: 10),
+                  if (audio) ...[
+                    const SizedBox(width: gap),
                     _menuButton(GlassPillButton(
                       grouped: true,
                       key: _audioButtonKey,
                       icon: Icons.record_voice_over_rounded,
                       label: 'Audio',
+                      iconOnly: iconOnly('Audio'),
                       selected: _menuOpen('audio'),
                       busy: _changingAudio,
                       onPressed: () =>
                           _toggleSettingsPanel('audio', _audioButtonKey),
                     )),
                   ],
-                  const SizedBox(width: 10),
-                  _menuButton(GlassPillButton(
-                    grouped: true,
-                    key: _subtitlesButtonKey,
-                    icon: Icons.subtitles_rounded,
-                    label: 'Subtitles',
-                    selected: _menuOpen('subtitles'),
-                    // Their sync button (its arrows turn while they're
-                    // synced), with subtitles on.
-                    action: _selectedSubtitle == null
-                        ? null
-                        : SubtitleSyncButton(
-                            syncing: _subtitlesSyncing,
-                            iconSize: MediaQuery.sizeOf(context).width >= 900
-                                ? 18
-                                : 16,
-                            idleColor: Colors.white,
-                            onPressed: () {
-                              _resetControlsTimer();
-                              _resyncSubtitles();
-                            },
-                          ),
-                    onPressed: () =>
-                        _toggleSettingsPanel('subtitles', _subtitlesButtonKey),
-                  )),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: gap),
+                  _buildSubtitlesButton(iconOnly: iconOnly('Subtitles')),
+                  const SizedBox(width: gap),
                   _menuButton(GlassPillButton(
                     grouped: true,
                     key: _videoSizeButtonKey,
                     icon: _videoFit.icon,
                     label: 'Video Size',
+                    iconOnly: iconOnly('Video Size'),
                     selected: _menuOpen('videoSize'),
                     onPressed: () =>
                         _toggleSettingsPanel('videoSize', _videoSizeButtonKey),
                   )),
-                ] else
-                  // Settings — quality, subtitles and
-                  // video size
-                  _menuButton(GlassPillButton(
-                    grouped: true,
-                    key: _settingsButtonKey,
-                    icon: Icons.tune_rounded,
-                    label: 'Settings',
-                    // Subtitles are in here.
-                    selected: _menuOpen('main'),
-                    loading: _subtitlesSyncing,
-                    onPressed: () =>
-                        _toggleSettingsPanel('main', _settingsButtonKey),
-                  )),
-                if (widget.details.type == 'tv') ...[
-                  const SizedBox(width: 10),
-                  // In the panel's group: its own
-                  // press toggles it, rather than
-                  // counting as a click outside.
-                  TapRegion(
-                    groupId: EpisodeBrowser.panelTapGroup,
-                    child: GlassPillButton(
-                      grouped: true,
-                      icon: Icons.grid_view_rounded,
-                      label: 'Episodes',
-                      selected: _showEpisodeDrawer,
-                      onPressed: _toggleEpisodeBrowser,
+                  if (series) ...[
+                    const SizedBox(width: gap),
+                    // In the panel's group: its own
+                    // press toggles it, rather than
+                    // counting as a click outside.
+                    TapRegion(
+                      groupId: EpisodeBrowser.panelTapGroup,
+                      child: GlassPillButton(
+                        grouped: true,
+                        icon: Icons.grid_view_rounded,
+                        label: 'Episodes',
+                        iconOnly: iconOnly('Episodes'),
+                        selected: _showEpisodeDrawer,
+                        onPressed: _toggleEpisodeBrowser,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  GlassPillButton(
-                    grouped: true,
-                    icon: Icons.skip_next_rounded,
-                    label: 'Next',
-                    onPressed: nextEpisodePlayable ? _playNextEpisode : null,
-                  ),
-                ],
-                if (WindowFullScreen.supported) ...[
-                  const SizedBox(width: 10),
-                  ValueListenableBuilder<bool>(
-                    valueListenable: WindowFullScreen.state,
-                    builder: (context, isFullScreen, _) => GlassCircleButton(
+                    const SizedBox(width: gap),
+                    GlassPillButton(
                       grouped: true,
-                      icon: isFullScreen
-                          ? Icons.fullscreen_exit_rounded
-                          : Icons.fullscreen_rounded,
-                      iconSize: wide ? 24 : 20,
-                      dimension: wide ? 42 : 34,
-                      onPressed: () {
-                        _resetControlsTimer();
-                        WindowFullScreen.toggle();
-                      },
+                      icon: Icons.skip_next_rounded,
+                      label: 'Next',
+                      iconOnly: iconOnly('Next'),
+                      onPressed: nextEpisodePlayable ? _playNextEpisode : null,
                     ),
-                  ),
+                  ],
+                  if (WindowFullScreen.supported) ...[
+                    const SizedBox(width: gap),
+                    ValueListenableBuilder<bool>(
+                      valueListenable: WindowFullScreen.state,
+                      builder: (context, isFullScreen, _) => GlassCircleButton(
+                        grouped: true,
+                        icon: isFullScreen
+                            ? Icons.fullscreen_exit_rounded
+                            : Icons.fullscreen_rounded,
+                        iconSize: wide ? 24 : 20,
+                        dimension: wide ? 42 : 34,
+                        onPressed: () {
+                          _resetControlsTimer();
+                          WindowFullScreen.toggle();
+                        },
+                      ),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-        ),
+          );
+        }),
       );
+
+  /// Subtitles, with their sync button in it.
+  Widget _buildSubtitlesButton({required bool iconOnly}) =>
+      _menuButton(GlassPillButton(
+        grouped: true,
+        key: _subtitlesButtonKey,
+        icon: Icons.subtitles_rounded,
+        label: 'Subtitles',
+        iconOnly: iconOnly,
+        selected: _menuOpen('subtitles'),
+        // Their sync button (its arrows turn while they're
+        // synced), with subtitles on.
+        action: _selectedSubtitle == null
+            ? null
+            : SubtitleSyncButton(
+                syncing: _subtitlesSyncing,
+                iconSize: MediaQuery.sizeOf(context).width >= 900 ? 18 : 16,
+                idleColor: Colors.white,
+                onPressed: () {
+                  _resetControlsTimer();
+                  _resyncSubtitles();
+                },
+              ),
+        onPressed: () => _toggleSettingsPanel('subtitles', _subtitlesButtonKey),
+      ));
 }

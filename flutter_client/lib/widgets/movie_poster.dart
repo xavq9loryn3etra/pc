@@ -1,5 +1,6 @@
-import '../services/quick_play_state.dart';
 import 'dart:math' as math;
+
+import '../services/quick_play_state.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter/material.dart';
@@ -14,10 +15,63 @@ import '../services/feature_flags_service.dart';
 import 'artwork_glow.dart';
 import 'card_menu.dart';
 import 'episode_card.dart';
+import 'picture_brightness.dart';
 import 'tv_focus.dart';
 import '../services/tv_device.dart';
 import '../services/window_full_screen.dart';
 import '../screens/details_screen.dart';
+
+/// What a watched title's poster melts into: its blurred copy, darkened
+/// more where the poster is pale at the bottom, so the light label and bar
+/// on it are always seen (a pale Mentalist poster hid them: owner, 1 Jan
+/// 2027).
+class _BlurredStrip extends StatefulWidget {
+  final String? image;
+
+  /// How far down the poster (0 to 1) it starts to show on its own.
+  final double from;
+
+  const _BlurredStrip({required this.image, required this.from});
+
+  @override
+  State<_BlurredStrip> createState() => _BlurredStripState();
+}
+
+class _BlurredStripState extends State<_BlurredStrip> {
+  // Kept for the run, so a card seen before is right from its first frame.
+  static final _dims = <String, double>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _read();
+  }
+
+  @override
+  void didUpdateWidget(_BlurredStrip old) {
+    super.didUpdateWidget(old);
+    if (old.image != widget.image) _read();
+  }
+
+  Future<void> _read() async {
+    final image = widget.image;
+    if (image == null || _dims.containsKey(image)) return;
+    // The very copy EpisodeBackdrop draws.
+    final brightness = await PictureBrightness.of(ResizeImage.resizeIfNeeded(
+        EpisodeBackdrop.cacheWidth, null, CachedNetworkImageProvider(image)));
+    if (brightness == null) return;
+    const box = Size(2, 3);
+    _dims[image] = MoviePoster.stripDim(brightness.brightestIn(
+        Rect.fromLTRB(0, box.height * widget.from, box.width, box.height),
+        box,
+        Alignment.center));
+    if (mounted && image == widget.image) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) => EpisodeBackdrop(
+      image: widget.image, dim: _dims[widget.image] ?? MoviePoster.stripDim(0));
+}
 
 class MoviePoster extends StatefulWidget {
   final Movie movie;
@@ -42,6 +96,12 @@ class MoviePoster extends StatefulWidget {
   /// Which of a series' posters: its main one unless said.
   final SeasonPoster seasonPoster;
 
+  /// How much the strip under the label and bar is darkened (0 to 1), its
+  /// poster this bright there: as ever, unless it would still be too pale
+  /// for them.
+  static double stripDim(double brightness) =>
+      brightness <= 0 ? 0.45 : math.max(0.45, 1 - 0.25 / brightness);
+
   const MoviePoster({
     super.key,
     required this.movie,
@@ -63,6 +123,8 @@ class MoviePoster extends StatefulWidget {
 class _MoviePosterState extends State<MoviePoster> {
   // The play button's circle, and the target round it a finger can hit.
   static const double _playSize = 28;
+  static const double _barHeight = 3;
+  static const double _badgeGap = 6;
   static const double _playTarget = 44;
 
   // Under the mouse: only the poster's zoom listens (see _zoomed), not the
@@ -305,14 +367,53 @@ class _MoviePosterState extends State<MoviePoster> {
               final playLeft = tvInfo ? 8 + _playSize + 8 : 8.0;
               final lineHeight =
                   MediaQuery.textScalerOf(context).scale(11) * 1.2;
-              // With play buttons (Continue Watching), every poster's bar sits
-              // on the button's line, so they're level side by side.
-              final rowHeight = widget.onPlay != null
-                  ? math.max(lineHeight, _playSize)
-                  : lineHeight;
               final showBadge = widget.movie.type == 'tv' &&
                   currentSeason != null &&
                   currentEpisode != null;
+              // With play buttons (Continue Watching), the label goes above
+              // the bar, not after it: beside the button, "S12 · E24" left
+              // the bar a third of its length, and a long anime's label a
+              // seventh (owner, 1 Jan 2027).
+              final stacked = widget.onPlay != null && showBadge && hasProgress;
+              // There, the bar (with its label) is centred on the button's
+              // line, and the two never stand taller than the button (owner,
+              // 1 Jan 2027).
+              final rowHeight =
+                  widget.onPlay != null ? _playSize : lineHeight;
+              final bar = Container(
+                height: _barHeight,
+                decoration: BoxDecoration(
+                  color: Colors.white24,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+                alignment: Alignment.centerLeft,
+                child: FractionallySizedBox(
+                  widthFactor: (progress ?? 0).clamp(0.0, 1.0),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: AppTheme.accent,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+              );
+              final badge = Text(
+                'S$currentSeason · E$currentEpisode',
+                maxLines: 1,
+                textScaler: stacked
+                    ? MediaQuery.textScalerOf(context)
+                        .clamp(maxScaleFactor: 1.9)
+                    : null,
+                style: TextStyle(
+                  fontSize: 11,
+                  // Stacked, its box is just the capitals' height (0.7 in
+                  // Outfit), so the two look centred on the button.
+                  height: stacked ? 0.7 : 1.2,
+                  leadingDistribution: TextLeadingDistribution.even,
+                  fontWeight: FontWeight.w500,
+                  color: Colors.white60,
+                ),
+              );
 
               final posterUrl = _seasonUrl ?? widget.movie.posterUrl;
               final hasPoster = posterUrl != null && posterUrl.isNotEmpty;
@@ -365,14 +466,24 @@ class _MoviePosterState extends State<MoviePoster> {
 
               if (!showBadge && !hasProgress) return image;
 
+              // Where the poster has faded out: with a play button, just
+              // above it, so none of its lettering shows behind the label
+              // and the bar (owner, 1 Jan 2027).
+              final fadeTo = widget.onPlay == null
+                  ? 0.88
+                  : math.min(0.88, 1 - (8 + _playSize + 2) / drawnHeight);
+              final fadeFrom = math.max(0.0, fadeTo - 0.2);
+
               // Watch history, in the episode cards' style (see EpisodeCard):
               // the poster melts at the bottom into a blurred, darkened copy
               // of itself, with the progress bar and "S1 · E3" on it.
               return Stack(
                 fit: StackFit.expand,
                 children: [
-                  EpisodeBackdrop(
-                      image: hasPoster && !isSvg ? posterUrl : null),
+                  _BlurredStrip(
+                    image: hasPoster && !isSvg ? posterUrl : null,
+                    from: fadeTo,
+                  ),
                   if (hasPoster && !isSvg)
                     // Faded as it's drawn, not with a ShaderMask: that drew
                     // each card to a layer of its own on every frame — some
@@ -383,21 +494,21 @@ class _MoviePosterState extends State<MoviePoster> {
                       url: posterUrl,
                       cacheHeight: decodeHeightFor(drawnHeight),
                       alignment: Alignment.topCenter,
-                      fadeFrom: 0.68,
-                      fadeTo: 0.88,
+                      fadeFrom: fadeFrom,
+                      fadeTo: fadeTo,
                     )
                   else
                     ShaderMask(
                       blendMode: BlendMode.dstIn,
-                      shaderCallback: (rect) => const LinearGradient(
+                      shaderCallback: (rect) => LinearGradient(
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
-                        colors: [
+                        colors: const [
                           Colors.white,
                           Colors.white,
                           Colors.transparent
                         ],
-                        stops: [0, 0.68, 0.88],
+                        stops: [0, fadeFrom, fadeTo],
                       ).createShader(rect),
                       child: image,
                     ),
@@ -415,38 +526,30 @@ class _MoviePosterState extends State<MoviePoster> {
                         // Room for the play button (drawn below, with a
                         // finger-sized target round it).
                         if (resumable) SizedBox(width: playLeft + _playSize),
-                        if (hasProgress)
+                        if (stacked)
                           Expanded(
-                            child: Container(
-                              height: 3,
-                              decoration: BoxDecoration(
-                                color: Colors.white24,
-                                borderRadius: BorderRadius.circular(2),
-                              ),
-                              alignment: Alignment.centerLeft,
-                              child: FractionallySizedBox(
-                                widthFactor: (progress ?? 0).clamp(0.0, 1.0),
-                                child: Container(
-                                  decoration: BoxDecoration(
-                                    color: AppTheme.accent,
-                                    borderRadius: BorderRadius.circular(2),
-                                  ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                // Narrower rather than cut short, with a
+                                // phone's text set very large.
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: badge,
                                 ),
-                              ),
+                                const SizedBox(height: _badgeGap),
+                                bar,
+                              ],
                             ),
-                          ),
-                        if (showBadge) ...[
-                          if (hasProgress) const SizedBox(width: 6),
-                          Text(
-                            'S$currentSeason · E$currentEpisode',
-                            maxLines: 1,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              height: 1.2,
-                              fontWeight: FontWeight.w500,
-                              color: Colors.white60,
-                            ),
-                          ),
+                          )
+                        else ...[
+                          if (hasProgress) Expanded(child: bar),
+                          if (showBadge) ...[
+                            if (hasProgress) const SizedBox(width: 6),
+                            badge,
+                          ],
                         ],
                       ],
                     ),

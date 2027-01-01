@@ -89,6 +89,25 @@ class PosterWall extends StatelessWidget {
         : _movies;
   }
 
+  /// Decodes the wall's artwork as it'll be drawn at [scale], so a page
+  /// with it is whole on its first frame.
+  static Future<void> precache(BuildContext context, double scale) {
+    final height =
+        (155.0 * scale * MediaQuery.devicePixelRatioOf(context)).round();
+    return Future.wait([
+      for (final asset in [
+        ..._movieAssets,
+        if (twoKinds) ..._animeAssets,
+        if (!twoKinds && AppModeService.booksAndMusic) ..._bookAssets,
+      ])
+        precacheImage(
+          ResizeImage.resizeIfNeeded(null, height, AssetImage(asset)),
+          context,
+          onError: (_, __) {},
+        ),
+    ]);
+  }
+
   double _rowHeight(int kind) => ((kind == _music ? 135.0 : 155.0) + 8) * scale;
 
   Widget _buildRow(int rowIndex, int kind) {
@@ -214,10 +233,30 @@ class _ScrollingRowState extends State<_ScrollingRow>
   // The page's slide-in, if it's still coming in.
   Animation<double>? _routeAnimation;
 
+  // Another page sliding over this one's: still from then until it's gone
+  // again. The Settings card's wall, moving and blurring under the update's
+  // page, slowed that page's slide (owner, 1 Jan 2027).
+  Animation<double>? _cover;
+  bool get _covered => _cover != null && !_cover!.isDismissed;
+
+  void _onCover(AnimationStatus status) {
+    if (!mounted) return;
+    if (_covered) {
+      _controller.stop();
+    } else if (_routeAnimation == null && !_controller.isAnimating) {
+      _controller.repeat();
+    }
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_controller.isAnimating) return;
+    final cover = ModalRoute.of(context)?.secondaryAnimation;
+    if (!identical(cover, _cover)) {
+      _cover?.removeStatusListener(_onCover);
+      _cover = cover?..addStatusListener(_onCover);
+    }
+    if (_controller.isAnimating || _covered) return;
     // Still for as long as its page slides in, then moving: moving all
     // the way in, it stuttered the small update's page opening on the S25
     // (owner, 2 Dec 2026). Already in (Settings' card, the start screen):
@@ -236,11 +275,12 @@ class _ScrollingRowState extends State<_ScrollingRow>
     if (status != AnimationStatus.completed || !mounted) return;
     _routeAnimation?.removeStatusListener(_onRoute);
     _routeAnimation = null;
-    if (!_controller.isAnimating) _controller.repeat();
+    if (!_controller.isAnimating && !_covered) _controller.repeat();
   }
 
   @override
   void dispose() {
+    _cover?.removeStatusListener(_onCover);
     _routeAnimation?.removeStatusListener(_onRoute);
     _controller.dispose();
     super.dispose();
@@ -254,7 +294,15 @@ class _ScrollingRowState extends State<_ScrollingRow>
     final double totalItemWidth = widget.itemWidth + widget.gap;
     final double setWidth = totalItemWidth * widget.imageAssets.length;
 
-    return SizedBox(
+    // A set slides by, and the screen's width behind it must be covered all
+    // along: two sets on a phone (three were built, a third of them never
+    // seen), three or four on a wide window.
+    return LayoutBuilder(builder: (context, constraints) {
+      final width = constraints.maxWidth.isFinite
+          ? constraints.maxWidth
+          : MediaQuery.sizeOf(context).width;
+      final sets = (width / setWidth).ceil() + 1;
+      return SizedBox(
       height: widget.itemHeight,
       child: AnimatedBuilder(
         animation: _controller,
@@ -278,14 +326,13 @@ class _ScrollingRowState extends State<_ScrollingRow>
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              ..._buildItems(),
-              ..._buildItems(),
-              ..._buildItems(), // 3 sets ensures continuous screen coverage and smooth loop
+              for (var i = 0; i < sets; i++) ..._buildItems(),
             ],
           ),
         ),
       ),
-    );
+      );
+    });
   }
 
   List<Widget> _buildItems() {

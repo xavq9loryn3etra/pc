@@ -16,6 +16,7 @@ import '../services/movie_tab_service.dart';
 import '../services/tv_device.dart';
 import '../widgets/artwork_glow.dart';
 import '../widgets/hero_carousel.dart';
+import '../widgets/hero_main_button.dart';
 import '../widgets/smooth_scroll_controller.dart';
 import '../widgets/custom_app_bar.dart' show ScrollsAway;
 
@@ -23,6 +24,11 @@ class DesktopHomeScreen extends StatefulWidget {
   /// The hero slideshow's titles (see HeroCarousel), in order; the first's
   /// details already loaded.
   final List<Movie> heroMovies;
+
+  /// See HeroCarousel.
+  final List<Movie> heroStandIns;
+  final Movie? heroOpening;
+  final void Function(Movie movie)? onHeroDownloaded;
   final List<Movie> trendingMovies;
   final List<Movie> historyMovies;
   final List<Movie> topRatedMovies;
@@ -50,6 +56,9 @@ class DesktopHomeScreen extends StatefulWidget {
   const DesktopHomeScreen({
     super.key,
     required this.heroMovies,
+    this.heroStandIns = const [],
+    this.heroOpening,
+    this.onHeroDownloaded,
     required this.trendingMovies,
     required this.historyMovies,
     required this.topRatedMovies,
@@ -77,6 +86,12 @@ class DesktopHomeScreen extends StatefulWidget {
       (MediaQuery.of(context).size.width *
               MediaQuery.of(context).devicePixelRatio)
           .toInt();
+
+  /// The pictures [movie]'s slide draws (see HeroCarousel).
+  static List<String> heroPictures(BuildContext context, Movie movie) =>
+      [_heroBackdropUrlFor(movie), _heroLogoUrlFor(movie)]
+          .whereType<String>()
+          .toList();
 
   /// Downloads and decodes [movie]'s hero backdrop and logo as the hero
   /// will request them, so they paint on its first frame.
@@ -222,15 +237,16 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
                             const SizedBox(height: 40),
                           ],
 
-                        _buildSectionList(
-                          context,
-                          title: widget.topRatedTitle,
-                          movies: widget.topRatedMovies,
-                          heroPrefix: "desktop_top_rated",
-                          posterHeight: 300,
-                          posterWidth: 200,
-                          onTap: _onMovieSelect,
-                        ),
+                        if (widget.topRatedMovies.isNotEmpty)
+                          _buildSectionList(
+                            context,
+                            title: widget.topRatedTitle,
+                            movies: widget.topRatedMovies,
+                            heroPrefix: "desktop_top_rated",
+                            posterHeight: 300,
+                            posterWidth: 200,
+                            onTap: _onMovieSelect,
+                          ),
                       ],
                     ),
                   ),
@@ -294,6 +310,10 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
     final contentWidth = MediaQuery.sizeOf(context).width * 0.4;
     return HeroCarousel(
       movies: widget.heroMovies,
+      standIns: widget.heroStandIns,
+      opening: widget.heroOpening,
+      pictures: DesktopHomeScreen.heroPictures,
+      onDownloaded: widget.onHeroDownloaded,
       scrollController: _scrollController,
       // Holds still once it's mostly scrolled away, or a title's open in
       // the side panel over it.
@@ -506,39 +526,37 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
           ),
         ).animate(value: from).fadeIn(delay: 200.ms),
         const SizedBox(height: 32),
-        Row(
+        ListenableBuilder(
+          listenable: heroResumeChanges,
+          builder: (context, _) {
+            final resuming = heroResumable(movie);
+            return Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             // The phone hero's buttons (MovieHeroBanner): a white More Info
             // pill — here opening the side details panel — then the round
-            // frosted Trailer and Like.
-            ElevatedButton.icon(
+            // frosted Trailer and Like; on a title being watched, Resume,
+            // with More Info in Trailer's place.
+            HeroMainButton(
+              movie: movie,
+              resume: resuming != null,
               // Where a TV remote starts on the home.
               focusNode: slide.primaryFocus,
               autofocus: TvDevice.isTv && slide.entrance,
-              onPressed: () => _onMovieSelect(movie),
-              icon: const Icon(
-                Icons.info_outline_rounded,
-                color: Colors.black,
-                size: 26,
-              ),
-              label: const Text('More Info'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.white,
-                foregroundColor: Colors.black,
-                elevation: 0,
-                padding: const EdgeInsets.symmetric(horizontal: 32),
-                fixedSize: const Size.fromHeight(50),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(30),
-                ),
-                textStyle: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
+              onPressed: () => resuming != null
+                  ? quickPlay(context, resuming)
+                  : _onMovieSelect(movie),
             ),
-            if (movie.trailerUrl != null) ...[
+            if (resuming != null) ...[
+              const SizedBox(width: 12),
+              GlassActionButton(
+                onTap: () => _onMovieSelect(movie),
+                child: const _HeroButtonLabel(
+                  icon: Icon(Icons.info_outline_rounded, color: Colors.white),
+                  label: 'More Info',
+                ),
+              ),
+            ] else if (movie.trailerUrl != null) ...[
               const SizedBox(width: 12),
               GlassActionButton(
                 onTap: () => widget.onTrailerHero(movie),
@@ -573,6 +591,8 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
               },
             ),
           ],
+            );
+          },
         ).animate(value: from).fadeIn(delay: 400.ms),
       ],
     );

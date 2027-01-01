@@ -12,12 +12,14 @@ import '../widgets/hero_banner.dart';
 import '../widgets/movie_poster.dart';
 import '../services/saved_movies_service.dart';
 import '../services/season_posters.dart';
+import '../services/slide_pictures.dart';
 import '../services/feature_flags_service.dart';
 import '../services/tv_device.dart';
 import '../widgets/skeletons.dart';
 import 'desktop_home_screen.dart';
 import '../widgets/desktop_skeletons.dart';
 import '../widgets/custom_app_bar.dart';
+import '../widgets/picture_brightness.dart';
 import '../widgets/app_message.dart';
 import '../widgets/card_menu.dart';
 import '../widgets/floating_bottom_nav_bar.dart' show navBarAtTop;
@@ -35,6 +37,14 @@ class MovieHomeScreen extends StatefulWidget {
   /// for the rest of the session, like the home's cached data.
   static final revealed = ValueNotifier<bool>(false);
 
+  /// Gets [mode]'s home ready before it's opened, from the mode picker, so
+  /// it opens filled in rather than on its skeleton: its lists and, with
+  /// [pictures], its first slide's pictures. Opened meanwhile, the home
+  /// waits for the same load rather than starting another.
+  static Future<void> preload(BuildContext context, AppMode mode,
+          {bool pictures = true}) =>
+      _MovieHomeScreenState._preload(context, mode, pictures: pictures);
+
   @override
   State<MovieHomeScreen> createState() => _MovieHomeScreenState();
 }
@@ -47,14 +57,21 @@ class _MovieHomeScreenState extends State<MovieHomeScreen> {
   // re-fetching every time.
   // Per mode: Popcorn's and Ramen's homes each load their own.
   static final Map<AppMode, _HomeData> _cache = {};
+  // Loads under way, and the modes whose opening slide's pictures are
+  // loaded too: those open without the skeleton.
+  static final Map<AppMode, Future<_HomeData>> _loads = {};
+  static final Set<AppMode> _ready = {};
+  // What the slideshow opens with where its first title's pictures weren't
+  // on the device yet: one of last time's (see HeroCarousel.opening).
+  static final Map<AppMode, Movie> _openings = {};
 
   AppMode get _mode => widget.mode;
   bool get _isRamen => _mode == AppMode.anime;
   String get _rankLabel =>
       _isRamen ? 'Popular Right Now' : 'Trending This Week';
 
-  final TMDBService _tmdb = TMDBService();
   final ScrollController _scrollController = SmoothScrollController();
+  final _logoShade = LogoShade();
 
   List<Movie> _trendingMovies = [];
   List<Movie> _topRatedMovies = [];
@@ -64,6 +81,7 @@ class _MovieHomeScreenState extends State<MovieHomeScreen> {
   // The hero slideshow's titles (see HeroCarousel): the top of the
   // trending list, the first's details loaded.
   List<Movie> _heroMovies = [];
+  List<Movie> _heroStandIns = const [];
   static const _heroCount = 10;
 
   bool _loading = true;
@@ -79,6 +97,7 @@ class _MovieHomeScreenState extends State<MovieHomeScreen> {
   @override
   void dispose() {
     _scrollController.dispose();
+    _logoShade.dispose();
     super.dispose();
   }
 
@@ -86,103 +105,183 @@ class _MovieHomeScreenState extends State<MovieHomeScreen> {
   void initState() {
     super.initState();
     final cached = _cache[_mode];
-    if (cached != null) {
-      _trendingMovies = cached.trending;
-      _topRatedMovies = cached.topRated;
-      _newSeries = cached.newSeries;
-      _films = cached.films;
-      _heroMovies = cached.heroes;
+    if (cached != null && _ready.contains(_mode)) {
+      _take(cached);
       _loading = false;
       _skeletonDone = true;
-      MovieHomeScreen.revealed.value = true;
+      // After this frame: opened straight from the mode picker, the tab bar
+      // (which listens) is being built in this one.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        MovieHomeScreen.revealed.value = true;
+        if (mounted) _prefetchFirst();
+      });
     } else {
       _loadData();
     }
   }
 
+  void _take(_HomeData data) {
+    _trendingMovies = data.trending;
+    _topRatedMovies = data.topRated;
+    _newSeries = data.newSeries;
+    _films = data.films;
+    _heroMovies = data.heroes;
+    _heroStandIns = data.standIns;
+  }
+
+  /// [mode]'s lists, and its slideshow's titles. Kept for the session,
+  /// unless they couldn't be loaded (offline): tried again next time.
+  static Future<_HomeData> _load(AppMode mode) =>
+      _loads[mode] ??= _fetch(mode).then((data) {
+        if (data.trending.isNotEmpty) _cache[mode] = data;
+        return data;
+      }).whenComplete(() {
+        _loads.remove(mode);
+      });
+
+  static Future<_HomeData> _fetch(AppMode mode) async {
+    final tmdb = TMDBService();
+    final List<Movie> trending;
+    final List<Movie> topRated;
+    var newSeries = const <Movie>[];
+    var films = const <Movie>[];
+    if (mode == AppMode.anime) {
+      final lists = await Future.wait([
+        tmdb.popularAnimeSeries(),
+        tmdb.topRatedAnimeSeries(),
+        tmdb.newAnimeSeries(),
+        tmdb.popularAnimeFilms(),
+      ]);
+      trending = lists[0];
+      topRated = lists[1];
+      newSeries = lists[2];
+      films = lists[3];
+    } else {
+      // Anime is Ramen's, where there's Ramen.
+      final lists = await Future.wait([tmdb.getTrending(), tmdb.topRated()]);
+      List<Movie> here(List<Movie> list) => list
+          .where((m) => AppModeService.belongsIn(mode, isAnime: m.isAnime))
+          .toList();
+      trending = here(lists[0]);
+      topRated = here(lists[1]);
+    }
+
+    // New seasons' posters, meanwhile, so the row opens with them.
+    for (final m in trending) {
+      if (m.type == 'tv') SeasonPosters().request(m.id);
+    }
+
+    // The hero's slideshow: the top ten with a picture to show, from
+    // the top. The first's details (its logo, genres, trailer) before
+    // the page shows; the rest's load as it runs (see HeroCarousel).
+    final heroes =
+        trending.where((m) => m.backdrop != null).take(_heroCount).toList();
+    if (heroes.isNotEmpty) {
+      try {
+        final first =
+            await tmdb.getDetails(heroes.first.id, type: heroes.first.type);
+        if (first != null) heroes[0] = first;
+      } catch (_) {}
+    }
+    return _HomeData(
+      trending: trending,
+      topRated: topRated,
+      newSeries: newSeries,
+      films: films,
+      heroes: heroes,
+      standIns: await HeroStandIns.load(mode),
+    );
+  }
+
+  /// See [MovieHomeScreen.preload].
+  static Future<void> _preload(BuildContext context, AppMode mode,
+      {required bool pictures}) async {
+    try {
+      final data = _cache[mode] ?? await _load(mode);
+      if (!pictures || data.heroes.isEmpty || !context.mounted) return;
+      final first = data.heroes.first;
+      if (await SlidePictures.instance
+              .download(_heroPictures(context, first)) &&
+          context.mounted) {
+        await _precacheHero(context, first);
+        // (Opened meanwhile, the home has chosen its own opening slide.)
+        if (_ready.add(mode)) _openings.remove(mode);
+      }
+    } catch (e) {
+      // The home loads it itself when it's opened.
+      debugPrint('Home not ready ahead: $e');
+    }
+  }
+
   Future<void> _loadData() async {
     try {
-      final List<Movie> trending;
-      final List<Movie> topRated;
-      var newSeries = const <Movie>[];
-      var films = const <Movie>[];
-      if (_isRamen) {
-        final lists = await Future.wait([
-          _tmdb.popularAnimeSeries(),
-          _tmdb.topRatedAnimeSeries(),
-          _tmdb.newAnimeSeries(),
-          _tmdb.popularAnimeFilms(),
-        ]);
-        trending = lists[0];
-        topRated = lists[1];
-        newSeries = lists[2];
-        films = lists[3];
-      } else {
-        // Anime is Ramen's, where there's Ramen.
-        trending = (await _tmdb.getTrending())
-            .where((m) => AppModeService.belongsIn(_mode, isAnime: m.isAnime))
-            .toList();
-        // Simulate "Top Rated" for now by fetching action movies or similar
-        // Ideally we add a getTopRated() method to TMDBService later
-        topRated = trending.reversed.toList();
-      }
-
-      // New seasons' posters, meanwhile, so the row opens with them.
-      for (final m in trending) {
-        if (m.type == 'tv') SeasonPosters().request(m.id);
-      }
-
-      // The hero's slideshow: the top ten with a picture to show, from
-      // the top. The first's details (its logo, genres, trailer) before
-      // the page shows; the rest's load as it runs (see HeroCarousel).
-      final heroes = trending
-          .where((m) => m.backdrop != null)
-          .take(_heroCount)
-          .toList();
-      if (heroes.isNotEmpty) {
-        try {
-          final first =
-              await _tmdb.getDetails(heroes.first.id, type: heroes.first.type);
-          if (first != null) heroes[0] = first;
-        } catch (_) {}
-      }
-
-      _cache[_mode] = _HomeData(
-        trending: trending,
-        topRated: topRated,
-        newSeries: newSeries,
-        films: films,
-        heroes: heroes,
-      );
-
+      final data = _cache[_mode] ?? await _load(_mode);
       if (!mounted) return;
       // Still behind the skeleton (_loading stays true).
-      setState(() {
-        _trendingMovies = trending;
-        _topRatedMovies = topRated;
-        _newSeries = newSeries;
-        _films = films;
-        _heroMovies = heroes;
-      });
+      setState(() => _take(data));
 
       // Keep the skeleton up until the hero's backdrop and logo are
       // decoded, so the page doesn't appear with an empty black hero that
       // its artwork then pops into.
-      if (heroes.isNotEmpty) {
+      if (data.heroes.isNotEmpty) {
         try {
-          await _precacheHero(heroes.first).timeout(_maxPreloadWait);
+          final opening = await _openingFor(context, data);
+          if (!mounted) return;
+          await _precacheHero(context, opening ?? data.heroes.first)
+              .timeout(_maxPreloadWait);
+          if (opening != null) _openings[_mode] = opening;
         } catch (_) {
           // Timed out: show the page regardless.
         }
+        _ready.add(_mode);
       }
     } catch (e) {
       print('Error loading home data: $e');
     }
     await _reveal();
-    // The hero's More Info is the likeliest first tap: have its page ready.
-    final first = _heroMovies.firstOrNull;
-    if (first != null && mounted) DetailsScreen.prefetch(context, first);
+    if (mounted) _prefetchFirst();
   }
+
+  /// One of last time's titles to open with, if the first one's pictures
+  /// aren't on the device: shown at once, rather than waiting for them.
+  static Future<Movie?> _openingFor(BuildContext context, _HomeData data) async {
+    final pictures = SlidePictures.instance;
+    if (await pictures.onDevice(_heroPictures(context, data.heroes.first))) {
+      return null;
+    }
+    final inShow = {for (final m in data.heroes) m.storageKey};
+    for (final m in data.standIns) {
+      if (!context.mounted) return null;
+      if (inShow.contains(m.storageKey)) continue;
+      if (await pictures.onDevice(_heroPictures(context, m))) return m;
+    }
+    return null;
+  }
+
+  static List<String> _heroPictures(BuildContext context, Movie movie) =>
+      _isWide(MediaQuery.sizeOf(context).width)
+          ? DesktopHomeScreen.heroPictures(context, movie)
+          : MovieHeroBanner.pictures(context, movie);
+
+  /// A slide's title is on the device: kept, to fill in another day, and
+  /// the first's opens the slideshow from now on.
+  void _onHeroDownloaded(Movie movie) {
+    HeroStandIns.add(_mode, movie);
+    if (movie.storageKey == _heroMovies.firstOrNull?.storageKey) {
+      _openings.remove(_mode);
+    }
+  }
+
+  /// The hero's first title is the likeliest first tap: has its page ready
+  /// (once a session).
+  void _prefetchFirst() {
+    final first = _heroMovies.firstOrNull;
+    if (first != null && _prefetched.add(_mode)) {
+      DetailsScreen.prefetch(context, first);
+    }
+  }
+
+  static final Set<AppMode> _prefetched = {};
 
   /// The wide (desktop) home, or the phone's. On a TV, still the wide one
   /// beside the side column (about 760 of its 1280): the phone's took its
@@ -190,7 +289,7 @@ class _MovieHomeScreenState extends State<MovieHomeScreen> {
   /// on a poster lost with it.
   static bool _isWide(double width) => width > (TvDevice.isTv ? 600 : 800);
 
-  Future<void> _precacheHero(Movie movie) {
+  static Future<void> _precacheHero(BuildContext context, Movie movie) {
     // Same breakpoint as build(): the desktop hero requests its images at
     // different sizes.
     return _isWide(MediaQuery.sizeOf(context).width)
@@ -269,13 +368,16 @@ class _MovieHomeScreenState extends State<MovieHomeScreen> {
             .history
             .where((m) => AppModeService.belongsIn(_mode, isAnime: m.isAnime))
             .toList();
-    // The hero shows More Info + Trailer (no Play button); Trailer only on
-    // titles with one.
+    // The hero shows More Info + Trailer (only on titles with one), or
+    // Resume + More Info on a title being watched (see HeroMainButton).
     void onTrailer(Movie movie) => _openTrailer(movie.trailerUrl!);
 
     if (_isWide(constraints.maxWidth) && _heroMovies.isNotEmpty) {
       return DesktopHomeScreen(
         heroMovies: _heroMovies,
+        heroStandIns: _heroStandIns,
+        heroOpening: _openings[_mode],
+        onHeroDownloaded: _onHeroDownloaded,
         trendingMovies: _trendingMovies,
         historyMovies: history,
         topRatedMovies: _topRatedMovies,
@@ -303,8 +405,9 @@ class _MovieHomeScreenState extends State<MovieHomeScreen> {
         showActions: false,
         showModeSwitch: false,
         logoScroll: _scrollController,
+        logoShade: _logoShade,
         // In line with the rows' titles (24 in).
-        titleSpacing: 24,
+        titleSpacing: CustomAppBar.homeLogoLeft,
       ),
       body: SingleChildScrollView(
         controller: _scrollController,
@@ -314,8 +417,13 @@ class _MovieHomeScreenState extends State<MovieHomeScreen> {
             if (_heroMovies.isNotEmpty)
               MovieHeroBanner(
                 scrollController: _scrollController,
+                logoShade: _logoShade,
                 movies: _heroMovies,
+                standIns: _heroStandIns,
+                opening: _openings[_mode],
+                onDownloaded: _onHeroDownloaded,
                 onTrailer: onTrailer,
+                onResume: (movie) => quickPlay(context, movie),
                 onInfo: (movie) =>
                     _navigateToDetails(movie, heroTag: 'hero_${movie.id}'),
               ),
@@ -361,11 +469,12 @@ class _MovieHomeScreenState extends State<MovieHomeScreen> {
             ],
 
             // Top Rated Section
-            _buildSection(
-              title: _isRamen ? "Top Rated of All Time" : "Top Rated",
-              movies: _topRatedMovies,
-              heroPrefix: "top",
-            ),
+            if (_topRatedMovies.isNotEmpty)
+              _buildSection(
+                title: _isRamen ? "Top Rated of All Time" : "Top Rated",
+                movies: _topRatedMovies,
+                heroPrefix: "top",
+              ),
 
             SizedBox(height: 110 + MediaQuery.of(context).padding.bottom),
           ],
@@ -528,11 +637,15 @@ class _HomeData {
   final List<Movie> films;
   final List<Movie> heroes;
 
+  /// Titles whose slides were on the device earlier.
+  final List<Movie> standIns;
+
   const _HomeData({
     required this.trending,
     required this.topRated,
     required this.newSeries,
     required this.films,
     required this.heroes,
+    required this.standIns,
   });
 }

@@ -27,6 +27,11 @@ class ArtworkGlow extends StatelessWidget {
   static Future<void> precache(BuildContext context, String url) =>
       precacheNetworkImage(context, url, cacheWidth: _decodeWidth);
 
+  /// The tiny copy [precache] makes: also enough to tell how bright the
+  /// picture is (see PictureBrightness).
+  static ImageProvider tiny(String url) => ResizeImage.resizeIfNeeded(
+      _decodeWidth, null, CachedNetworkImageProvider(url));
+
   @override
   Widget build(BuildContext context) {
     if (url.isEmpty || url.toLowerCase().endsWith('.svg')) {

@@ -84,7 +84,9 @@ Future<void> quickPlay(BuildContext context, Movie movie) async {
     );
     if (cancelledNow()) return;
     if (streams.isEmpty) {
-      return fail("Couldn't find a copy of ${movie.title} to play right now.");
+      return fail(details.isCinemaOnly
+          ? "${movie.title} is still in cinemas. There's no good copy yet."
+          : "Couldn't find a copy of ${movie.title} to play right now.");
     }
 
     final prefs = await SharedPreferences.getInstance();

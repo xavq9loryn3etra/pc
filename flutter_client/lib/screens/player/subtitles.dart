@@ -321,6 +321,46 @@ extension _PlayerSubtitles on _PlayerScreenState {
     _copySubtitlesFor = null;
   }
 
+  /// The downloaded subtitles given to the player as files: see
+  /// _subtitleFileFor.
+  void _discardSubtitleFiles() {
+    for (final path in _subtitleFiles.values) {
+      File(path).delete().ignore();
+    }
+    _subtitleFiles.clear();
+  }
+
+  /// A download failed and its copy is set aside, or one is back: the next
+  /// best shown meanwhile, or the better one again (see _copyRank).
+  void _onSubtitleDownloadsChanged() {
+    if (!mounted || _closing) return;
+    unawaited(_rebuildAvailableSubtitles());
+  }
+
+  /// [track]'s download as a file here, for the player: given the address,
+  /// it waits on a library that doesn't answer for minutes (see
+  /// SubtitleDownloads). Throws when it can't be had.
+  Future<String> _subtitleFileFor(SubtitleTrackData track) async {
+    final url = track.url;
+    if (!SubtitleDownloads.onWeb(url)) return url;
+    final had = _subtitleFiles[url];
+    if (had != null) return had;
+    final text = await _subtitleDownloads.text(url);
+    final temp = await getTemporaryDirectory();
+    final path = '${temp.path}${Platform.pathSeparator}'
+        'popcorn_sub_dl_${DateTime.now().microsecondsSinceEpoch}'
+        '.${_subtitleExtension(text)}';
+    await File(path).writeAsString(text);
+    // (Written twice at once: the first is kept, as the player has it.)
+    return _subtitleFiles.putIfAbsent(url, () => path);
+  }
+
+  static String _subtitleExtension(String text) => text.contains('[Events]')
+      ? 'ass'
+      : text.trimLeft().startsWith('WEBVTT')
+          ? 'vtt'
+          : 'srt';
+
   /// Everything learnt about subtitles' timing: it was for one file (another
   /// copy, or episode, is timed afresh). Called inside setState.
   void _forgetSubtitleTiming() {
@@ -359,6 +399,7 @@ extension _PlayerSubtitles on _PlayerScreenState {
     _earlyCache.clear();
     _conflictCache.clear();
     _cuesFailed.clear();
+    _subtitleDownloads.startAfresh();
     _resyncing = null;
     _resyncKept = null;
     _distrusted.clear();
@@ -946,6 +987,13 @@ extension _PlayerSubtitles on _PlayerScreenState {
   int _copyRank(SubtitleTrackData s) {
     final rank = _subtitleRank(s);
     if (rank >= 5) return 40 + rank;
+    // Can't be downloaded for now: any other first, and back in its place
+    // once it can (see SubtitleDownloads).
+    final file = s.translatedFrom ?? s;
+    if (!_retimedPaths.containsKey(file.id) &&
+        _subtitleDownloads.isAway(file.url)) {
+      return 35 + rank;
+    }
     if (!_isTimed(s)) return 30 + rank;
     final source = s.translatedFrom ?? s;
     return (_madeForEarly(source) ? 10 : 0) +
@@ -1161,9 +1209,21 @@ extension _PlayerSubtitles on _PlayerScreenState {
       }
     } else {
       // Its retimed copy, when there is one (see _retimeFromReferences).
-      await _showSubtitleFile(
-          _retimedPaths[track.id] ?? _driftPaths[track.id] ?? track.url,
-          track.lang);
+      var path = _retimedPaths[track.id] ?? _driftPaths[track.id];
+      if (path == null) {
+        try {
+          path = await _subtitleFileFor(track);
+        } catch (e) {
+          // Set aside: the next best is being picked (see
+          // _onSubtitleDownloadsChanged).
+          print('[subtitles] ${track.id} not downloaded: $e');
+          return;
+        }
+        if (!mounted || _selectedSubtitle?.id != track.id) return;
+        // (Retimed while it came.)
+        path = _retimedPaths[track.id] ?? _driftPaths[track.id] ?? path;
+      }
+      await _showSubtitleFile(path, track.lang);
     }
   }
 
@@ -2364,11 +2424,7 @@ extension _PlayerSubtitles on _PlayerScreenState {
         for (final p in points) (at: p.at, delay: p.delay),
       ]);
       final retimed = SubtitleRetime.retime(text, map);
-      final ext = text.contains('[Events]')
-          ? 'ass'
-          : text.trimLeft().startsWith('WEBVTT')
-              ? 'vtt'
-              : 'srt';
+      final ext = _subtitleExtension(text);
       final temp = await getTemporaryDirectory();
       final file = File('${temp.path}${Platform.pathSeparator}'
           'popcorn_drift_${track.id}_${DateTime.now().millisecondsSinceEpoch}.$ext');
@@ -2425,11 +2481,7 @@ extension _PlayerSubtitles on _PlayerScreenState {
       final text = await _subtitleText(track);
       final map = slices.map;
       final retimed = SubtitleRetime.retime(text, map);
-      final ext = text.contains('[Events]')
-          ? 'ass'
-          : text.trimLeft().startsWith('WEBVTT')
-              ? 'vtt'
-              : 'srt';
+      final ext = _subtitleExtension(text);
       final temp = await getTemporaryDirectory();
       final file = File('${temp.path}${Platform.pathSeparator}'
           'popcorn_slices_${track.id}_${DateTime.now().millisecondsSinceEpoch}.$ext');
@@ -2874,17 +2926,11 @@ extension _PlayerSubtitles on _PlayerScreenState {
   Future<String> _subtitleText(SubtitleTrackData track) async {
     // Sinhala made from English: the English's lines, at the same times.
     if (track.translatedFrom != null) return _englishFor(track.translatedFrom!);
-    final cached = _subtitleTexts[track.url];
-    if (cached != null) return cached;
-    // A copy kept on the device (SubtitleTest).
-    if (!track.url.startsWith('http')) {
-      return _subtitleTexts[track.url] = await File(track.url).readAsString();
+    if (SubtitleDownloads.onWeb(track.url)) {
+      return _subtitleDownloads.text(track.url);
     }
-    final response = await _PlayerScreenState._subtitleDio.get<String>(
-      track.url,
-      options: Options(responseType: ResponseType.plain),
-    );
-    return _subtitleTexts[track.url] = response.data ?? '';
+    // A copy kept on the device (the copy's own, SubtitleTest).
+    return _subtitleTexts[track.url] ??= await File(track.url).readAsString();
   }
 
   /// [track] retimed against reference subtitles, in any language — what's
@@ -2953,7 +2999,13 @@ extension _PlayerSubtitles on _PlayerScreenState {
           ]..sort((a, b) => SubtitleService.likeness(b, video)
             .compareTo(SubtitleService.likeness(a, video))));
     if (fitting.isEmpty && alike.length < 2) return;
-    final picked = [...fitting.take(2), ...alike.take(4)];
+    // (Ones that can't be downloaded for now aren't waited for.)
+    bool there(SubtitleTrackData s) => !_subtitleDownloads.isAway(s.url);
+    final picked = [
+      ...fitting.where(there).take(2),
+      ...alike.where(there).take(4),
+    ];
+    if (picked.isEmpty || !there(track)) return;
     // The same references as last time: no use trying again.
     final signature = picked.map((r) => r.id).join(',');
     if (_retimedWith[track.id] == signature) return;
@@ -2981,11 +3033,7 @@ extension _PlayerSubtitles on _PlayerScreenState {
             "don't line up; listening on");
         return;
       }
-      final ext = text.contains('[Events]')
-          ? 'ass'
-          : text.trimLeft().startsWith('WEBVTT')
-              ? 'vtt'
-              : 'srt';
+      final ext = _subtitleExtension(text);
       final temp = await getTemporaryDirectory();
       if (!mounted || _streamUrl != url) return;
       final file = File('${temp.path}${Platform.pathSeparator}'
@@ -3026,6 +3074,8 @@ extension _PlayerSubtitles on _PlayerScreenState {
         await _rebuildAvailableSubtitles();
       }
     } catch (e) {
+      // One of them didn't download: tried again with those that do.
+      if (_retimedWith[track.id] == signature) _retimedWith.remove(track.id);
       print('[sync] retiming failed: $e');
     }
   }
@@ -3079,8 +3129,7 @@ extension _PlayerSubtitles on _PlayerScreenState {
   }
 
   /// The subtitles are being synced: the sync button in the Subtitles
-  /// button turns (on a phone, Settings' icon is a spinner, and the one on
-  /// its Subtitles row turns).
+  /// button turns.
   bool get _subtitlesSyncing =>
       _resyncing != null ||
       _builtInResync != null ||

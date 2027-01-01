@@ -71,6 +71,56 @@ void main() {
     }
   });
 
+  testWidgets("a series' label sits above the bar, which stays full length",
+      (tester) async {
+    Future<Rect> bar(Movie movie) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Center(
+          child: SizedBox(
+            width: 121,
+            child: MoviePoster(key: UniqueKey(), movie: movie, onPlay: () {}),
+          ),
+        ),
+      ));
+      return tester.getRect(find
+          .ancestor(
+              of: find.byType(FractionallySizedBox),
+              matching: find.byType(Container))
+          .first);
+    }
+
+    final filmBar = await bar(film(0.4));
+    for (final (season, episode) in [(5, 1), (12, 24), (22, 1100)]) {
+      final seriesBar = await bar(Movie(
+        id: '2',
+        title: 'A Series',
+        year: 2024,
+        rating: '7.0',
+        voteCount: 10,
+        description: '',
+        type: 'tv',
+        inCinemas: false,
+        progress: 0.4,
+        currentSeason: season,
+        currentEpisode: episode,
+      ));
+      final label = tester.getRect(find.text('S$season · E$episode'));
+      expect(seriesBar.width, filmBar.width);
+      expect(label.bottom, lessThan(seriesBar.top));
+      expect(label.left, seriesBar.left);
+      // Centred on the play button, and never taller than it together.
+      final button = tester.getRect(find.byWidgetPredicate((w) =>
+          w is Container &&
+          w.decoration is BoxDecoration &&
+          (w.decoration as BoxDecoration).shape == BoxShape.circle));
+      expect((label.top + seriesBar.bottom) / 2,
+          moreOrLessEquals(button.center.dy, epsilon: 0.5));
+      expect(label.top, greaterThanOrEqualTo(button.top));
+      expect(seriesBar.bottom, lessThanOrEqualTo(button.bottom));
+      expect(tester.takeException(), isNull);
+    }
+  });
+
   testWidgets('no play button when watched, or not asked for',
       (tester) async {
     await pump(tester, null, withPlay: false);

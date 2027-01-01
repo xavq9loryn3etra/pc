@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_client/models/movie.dart';
+import 'package:flutter_client/services/slide_pictures.dart';
 import 'package:flutter_client/widgets/hero_carousel.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -14,10 +15,36 @@ Movie _movie(String id) => Movie(
       inCinemas: false,
     );
 
+/// What's on the device, by title id; the rest download unless they can't.
+class _Pictures extends SlidePictures {
+  final Set<String> here;
+  final Set<String> failing;
+  _Pictures(this.here, [this.failing = const {}]);
+
+  @override
+  Future<bool> onDevice(Iterable<String> urls) async =>
+      urls.every(here.contains);
+
+  @override
+  Future<bool> download(Iterable<String> urls) async {
+    if (urls.any(failing.contains)) return false;
+    here.addAll(urls);
+    return true;
+  }
+}
+
 void main() {
+  setUp(() => SlidePictures.instance = _Pictures({}));
+  tearDown(() => SlidePictures.instance = const SlidePictures());
+
   final movies = [for (final id in ['a', 'b', 'c']) _movie(id)];
 
-  Widget carousel({bool paused = false, List<Movie>? list, double? width}) =>
+  Widget carousel(
+          {bool paused = false,
+          List<Movie>? list,
+          double? width,
+          List<Movie> standIns = const [],
+          Movie? opening}) =>
       MaterialApp(
         home: Scaffold(
           body: SizedBox(
@@ -26,6 +53,10 @@ void main() {
             child: HeroCarousel(
               movies: list ?? movies,
               paused: paused,
+              standIns: standIns,
+              opening: opening,
+              pictures: (_, movie) => [movie.id],
+              details: (movie) async => movie,
               precache: (_, __) async {},
               background: (_, movie) =>
                   ColoredBox(color: Colors.blue, child: Text('bg ${movie.id}')),
@@ -63,6 +94,18 @@ void main() {
       expect(elapsed, lessThan(const Duration(seconds: 12)));
     }
     expect(elapsed, greaterThanOrEqualTo(const Duration(seconds: 7)));
+  }
+
+  /// [nextSlide], part of the slide's time already gone.
+  Future<void> nextSlideFrom(WidgetTester tester, String title) async {
+    for (var i = 0;
+        i < 120 &&
+            (find.textContaining('Title').evaluate().length != 1 ||
+                find.text(title).evaluate().isEmpty);
+        i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text(title), findsOneWidget);
   }
 
   testWidgets('moves on by itself and round again after the last',
@@ -122,6 +165,7 @@ void main() {
       'swiping: everything moves with the finger, the pictures slower '
       'within their frames', (tester) async {
     await tester.pumpWidget(carousel());
+    await tester.pump(const Duration(seconds: 2)); // the others arrive
     final width = tester.getSize(find.byType(PageView)).width;
     final textStart = tester.getCenter(find.text('Title a')).dx;
     final pictureStart = tester.getTopLeft(find.text('bg a')).dx;
@@ -156,6 +200,7 @@ void main() {
 
   testWidgets('a dot goes to its slide', (tester) async {
     await tester.pumpWidget(carousel());
+    await tester.pump(const Duration(seconds: 2)); // the others arrive
     // The dots: one per slide; the third's.
     final dots = find.descendant(
         of: find.byType(HeroDots), matching: find.byType(GestureDetector));
@@ -184,6 +229,66 @@ void main() {
   testWidgets('one title: no dots, no moving', (tester) async {
     await tester.pumpWidget(carousel(list: [movies.first]));
     expect(find.byType(HeroDots), findsNothing);
+    await tester.pump(const Duration(seconds: 20));
+    expect(find.text('Title a'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('a title not downloaded is passed over, then takes its place',
+      (tester) async {
+    final pictures = _Pictures({'a'}, {'b'});
+    SlidePictures.instance = pictures;
+    await tester.pumpWidget(carousel());
+    await nextSlide(tester, 'Title c');
+    // A dot for each title all the same.
+    expect(
+        find.descendant(
+            of: find.byType(HeroDots), matching: find.byType(GestureDetector)),
+        findsNWidgets(3));
+    pictures.failing.clear();
+    await nextSlide(tester, 'Title a');
+    await nextSlide(tester, 'Title b');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('an earlier title stands in until then, never one twice',
+      (tester) async {
+    final pictures = _Pictures({'a', 'c', 'x', 'y'}, {'b'});
+    SlidePictures.instance = pictures;
+    // 'z' was cleared from the device; 'c' is in the slideshow itself.
+    await tester.pumpWidget(carousel(
+        standIns: [for (final id in ['z', 'c', 'x', 'y']) _movie(id)]));
+    await nextSlide(tester, 'Title x');
+    await nextSlide(tester, 'Title c');
+    pictures.failing.clear();
+    await nextSlide(tester, 'Title a');
+    await nextSlide(tester, 'Title b');
+    await nextSlide(tester, 'Title c');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('opened on an earlier title: the first one comes round next time',
+      (tester) async {
+    await tester.pumpWidget(carousel(opening: _movie('x')));
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.text('Title x'), findsOneWidget,
+        reason: 'not swapped while in view');
+    await nextSlideFrom(tester, 'Title b');
+    await nextSlide(tester, 'Title c');
+    await nextSlide(tester, 'Title a');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('nothing else on the device: it stays, and can\'t be swiped away',
+      (tester) async {
+    SlidePictures.instance = _Pictures({'a'}, {'b', 'c'});
+    await tester.pumpWidget(carousel());
+    await tester.pump(const Duration(seconds: 2));
+    await tester.fling(find.byType(PageView), const Offset(-400, 0), 2000);
     await tester.pump(const Duration(seconds: 20));
     expect(find.text('Title a'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());

@@ -13,6 +13,20 @@ will notice. Keep each line short and free of technical words.
 - A new **middle or first** number (4.5.x → 4.6.0) is a big update: everyone
   older sees the full-screen update when they open the app.
 
+## 5.0.0
+
+- Films and episodes can start sooner, above all when few people are sharing them.
+- Subtitles no longer get stuck: if one doesn't download within a few seconds, Popcorn moves on to the next.
+- Carry on watching straight from the slideshow on Home: titles you've started have a Resume button there.
+- Home is ready when you open it, and its slideshow never waits for a picture.
+- Top Rated now lists the best-loved films and series, in the order of their IMDb ratings.
+- A series' page shows the picture of the season you're watching.
+- On phones, Quality, Audio, Subtitles and Video Size each have their own button in the player, and the Quality button shows the quality you're watching.
+- Continue Watching cards are easier to read: the episode sits above a full-length progress bar.
+- On phones, the clock and icons at the top stay easy to see over bright pictures.
+- Good copies of films still in cinemas show up as soon as they exist.
+- The update page opens smoothly.
+
 ## 4.10.11
 
 - Fixed: when you'd watched every episode out so far, a series lost its "Watched" marks. They now stay, and lost ones come back.

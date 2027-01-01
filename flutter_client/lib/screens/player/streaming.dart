@@ -1416,5 +1416,5 @@ extension _PlayerStreaming on _PlayerScreenState {
         2: 'HD',
         1: 'SD'
       }[StreamResolver.tierOf(_currentStream)] ??
-      'Quality';
+      'Unknown';
 }

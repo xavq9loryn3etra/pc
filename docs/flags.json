@@ -8,8 +8,20 @@
   "ios": {
     "min_required_version": "4.3.7"
   },
-  "latest_version": "5.0.1",
+  "latest_version": "5.0.2",
   "release_notes": [
+    {
+      "version": "5.0.2",
+      "notes": [
+        "Smoother everywhere: scrolling, switching tabs and opening titles, on slower phones and computers too.",
+        "On Windows, Home no longer stutters when you scroll it right after opening Popcorn.",
+        "A title's page now fades in softly instead of popping in.",
+        "On slow connections, Popcorn shares less with others while your film is catching up, so more of your connection goes to the film.",
+        "Sharper film logos on the start screen and Home.",
+        "Top Rated is shorter: the 20 best films and series.",
+        "Fixed: links that open a title in Popcorn could cause an error."
+      ]
+    },
     {
       "version": "5.0.1",
       "notes": [
@@ -50,13 +62,6 @@
         "On computers and TVs, the player's controls stay on screen while the list of episodes is open.",
         "Fixed: on computers, Popcorn could close by itself when another film or episode started.",
         "The sync button inside the player's Subtitles button looks better: it now has its own soft circle."
-      ]
-    },
-    {
-      "version": "4.10.9",
-      "notes": [
-        "Subtitles out of time? The sync button now checks them against the part you're watching, so it can find a better fit. It works while paused too.",
-        "The sync button is easier to reach: it's in the player's Subtitles button. On phones, it's in the player's Settings, beside Subtitles."
       ]
     }
   ]

@@ -18,15 +18,25 @@ on:
 permissions:
   issues: write
 
+# One at a time: a second run finds the version noted already.
+concurrency:
+  group: release-notice
+  cancel-in-progress: false
+
 jobs:
   notice:
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     env:
       GH_TOKEN: ${{ github.token }}
       OWNER: MeghaJayalath
       RELEASE_REPO: popcorn-organization/popcorn
       TITLE: New versions
+      # What the apps read to know there's an update.
+      FLAGS_URL: https://popcorn-organization.github.io/popcorn/flags.json
+      LOOKS: 120 # every 15 s: half an hour
+      EVERY: 15
     steps:
       - name: Note the latest version
         run: |
@@ -43,9 +53,22 @@ jobs:
             echo "Created issue #$n"
           fi
           if gh issue view "$n" -R "$GITHUB_REPOSITORY" --json comments \
-               --jq '.comments[].body' | grep -qxF "$note"; then
+               --jq '.comments[].body' | grep -qF "$note"; then
             echo "$tag was noted already."
             exit 0
+          fi
+          # The website is put up by GitHub on its own, after the release, and
+          # can take minutes: wait until the apps can see the new version.
+          seen=""
+          for i in $(seq 1 "$LOOKS"); do
+            seen="$(curl -s --max-time 10 "$FLAGS_URL?notice=$GITHUB_RUN_ID-$i" \
+                    | sed -n 's/.*"latest_version": *"\([^"]*\)".*/\1/p' | head -1)"
+            [ "$seen" = "${tag#v}" ] && break
+            echo "The website says '$seen', not ${tag#v} yet."
+            sleep "$EVERY"
+          done
+          if [ "$seen" != "${tag#v}" ]; then
+            note="$note, but the website is late: the apps don't show the update yet."
           fi
           gh issue comment "$n" -R "$GITHUB_REPOSITORY" --body "$note"
           echo "Noted $tag on issue #$n."

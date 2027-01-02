@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io' show GZipCodec, HttpDate, gzip;
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -131,7 +132,9 @@ class DriveStore {
   Future<SyncData?> readPage(String id) async {
     final bytes = await download(id);
     try {
-      final json = jsonDecode(utf8.decode(gzip.decode(bytes)));
+      // In the background, as packing is: with long lists it took longer
+      // than a frame, as the home was being scrolled.
+      final json = await unpack(bytes);
       return json is Map<String, dynamic> ? SyncData.fromJson(json) : null;
     } catch (_) {
       return null;
@@ -142,6 +145,15 @@ class DriveStore {
   /// read on every device.
   static Uint8List encodePage(SyncData data) => Uint8List.fromList(
       GZipCodec(level: 9).encode(utf8.encode(jsonEncode(data.toJson()))));
+
+  /// What's in a page's [bytes], read in the background. Static, so that
+  /// nothing of this store goes along to the isolate.
+  static Future<Object?> unpack(Uint8List bytes) =>
+      Isolate.run(() => jsonDecode(utf8.decode(gzip.decode(bytes))));
+
+  /// As [encodePage], in the background.
+  static Future<Uint8List> packPage(SyncData data) =>
+      Isolate.run(() => encodePage(data));
 
   /// Saves [bytes] as [name]: over [id] if given, else as a new file.
   Future<DriveFile> save({

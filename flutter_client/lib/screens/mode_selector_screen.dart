@@ -436,11 +436,8 @@ class _HeroCaption extends StatelessWidget {
 
   const _HeroCaption({super.key, required this.item});
 
-  /// How much bigger the logo is on a wide window or a tablet than on a
-  /// phone: with the window's height, up to 1.75 times (owner, 2 Dec 2026:
-  /// it looked tiny full screen on a PC).
   static double scaleFor(Size screen) =>
-      screen.width >= 900 ? (screen.height / 650).clamp(1.0, 1.75) : 1.0;
+      TrendingService.slideLogoScale(screen);
 
   @override
   Widget build(BuildContext context) {

@@ -35,6 +35,7 @@ import '../services/torrent/stream_resolver.dart';
 import '../services/torrent/torrent_download_registry.dart';
 import '../services/torrent/torrent_storage_service.dart';
 import '../services/torrent/trim_point.dart';
+import '../services/torrent/upload_easing.dart';
 import '../services/tmdb_service.dart';
 import '../services/display_rate.dart';
 import '../services/video_chip.dart';
@@ -199,6 +200,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   // second for one small line of text.
   final ValueNotifier<double> _downloadSpeedNotifier = ValueNotifier(0.0);
   StreamSubscription? _torrentSub;
+  final UploadEasing _uploadEasing = UploadEasing();
   DateTime? _lastProgressPersist;
 
   // UI Control State
@@ -1216,6 +1218,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _controlsTimer?.cancel();
     _volumeCollapseTimer?.cancel();
     _stallWatchdogTimer?.cancel();
+    TorrentEngineService.instance.easeUpload(false);
     _lengthCheckTimer?.cancel();
     _audioCheckTimer?.cancel();
     _resumeBadgeTimer?.cancel();

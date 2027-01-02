@@ -6,7 +6,6 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:shimmer/shimmer.dart';
 import '../models/movie.dart';
 import '../theme/app_theme.dart';
 import '../services/saved_movies_service.dart';
@@ -15,6 +14,7 @@ import '../services/feature_flags_service.dart';
 import 'artwork_glow.dart';
 import 'card_menu.dart';
 import 'episode_card.dart';
+import 'loading_sheen.dart';
 import 'picture_brightness.dart';
 import 'tv_focus.dart';
 import '../services/tv_device.dart';
@@ -437,22 +437,14 @@ class _MoviePosterState extends State<MoviePoster> {
                           posterUrl,
                           fit: BoxFit.cover,
                           alignment: Alignment.topCenter,
-                          placeholderBuilder: (context) => Shimmer.fromColors(
-                            baseColor: Colors.grey[900]!,
-                            highlightColor: Colors.grey[800]!,
-                            child: Container(color: Colors.black),
-                          ),
+                          placeholderBuilder: (context) => const LoadingSheen(),
                         )
                       : CachedNetworkImage(
                           imageUrl: posterUrl,
                           fit: BoxFit.cover,
                           alignment: Alignment.topCenter,
                           memCacheHeight: decodeHeightFor(drawnHeight),
-                          placeholder: (context, url) => Shimmer.fromColors(
-                            baseColor: Colors.grey[900]!,
-                            highlightColor: Colors.grey[800]!,
-                            child: Container(color: Colors.black),
-                          ),
+                          placeholder: (context, url) => const LoadingSheen(),
                           errorWidget: (context, url, error) => Container(
                             color: Colors.grey[900],
                             child: const Center(

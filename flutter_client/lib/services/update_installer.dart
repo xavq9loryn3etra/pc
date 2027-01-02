@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'tv_device.dart';
+import 'windows_settings_store.dart';
 
 /// Updates the app from the update screen, without the round trip through
 /// the website: downloads the latest release and starts installing it.
@@ -318,6 +319,7 @@ class UpdateInstaller {
       await _channel.invokeMethod<void>('installApk', {'path': file.path});
       return;
     }
+    await WindowsSettingsStore.flushAll();
     await Process.start(
       file.path,
       [

@@ -10,13 +10,18 @@ class _Shimmering extends StatelessWidget {
   final bool animate;
   final Widget Function(Color color) builder;
 
-  const _Shimmering({required this.animate, required this.builder});
+  /// How much of the still shapes is left as they fade (see
+  /// DetailsScreen): in their own colour, so without a layer.
+  final double opacity;
+
+  const _Shimmering(
+      {required this.animate, required this.builder, this.opacity = 1});
 
   static final _base = Colors.grey[900]!;
 
   @override
   Widget build(BuildContext context) {
-    if (!animate) return builder(_base);
+    if (!animate) return builder(_base.withValues(alpha: opacity));
     return Shimmer.fromColors(
       baseColor: _base,
       highlightColor: Colors.grey[800]!,
@@ -56,12 +61,16 @@ class SkeletonBlock extends StatelessWidget {
 class SkeletonHero extends StatelessWidget {
   final bool animate;
 
-  const SkeletonHero({super.key, this.animate = true});
+  /// See [SkeletonDetails.opacity].
+  final double opacity;
+
+  const SkeletonHero({super.key, this.animate = true, this.opacity = 1});
 
   @override
   Widget build(BuildContext context) {
     return _Shimmering(
       animate: animate,
+      opacity: opacity,
       builder: (color) => Container(
         width: double.infinity,
         height: 620, // MovieHeroBanner's
@@ -126,7 +135,10 @@ class SkeletonDetails extends StatelessWidget {
   /// Whether it shimmers; DetailsScreen holds it still while sliding in.
   final bool animate;
 
-  const SkeletonDetails({super.key, this.animate = true});
+  /// How much of it is left as it fades off the page, while it's still.
+  final double opacity;
+
+  const SkeletonDetails({super.key, this.animate = true, this.opacity = 1});
 
   @override
   Widget build(BuildContext context) {
@@ -135,12 +147,13 @@ class SkeletonDetails extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SkeletonHero(animate: animate),
+          SkeletonHero(animate: animate, opacity: opacity),
           const SizedBox(height: 24),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24),
             child: _Shimmering(
               animate: animate,
+              opacity: opacity,
               builder: (color) => Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [

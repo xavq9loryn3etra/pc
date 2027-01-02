@@ -93,8 +93,9 @@ void main() {
     }
 
     final ids = [
-      for (final c in ['a', 'b'])
-        engine.addMagnet('magnet:?xt=urn:btih:${c * 40}&dn=Test$c'),
+      engine.addMagnet('magnet:?xt=urn:btih:${'a' * 40}&dn=Testa'),
+      await engine
+          .addMagnetInBackground('magnet:?xt=urn:btih:${'b' * 40}&dn=Testb'),
     ];
     await until(() => engine.torrents.length == 2);
     expect(engine.torrents.keys.toSet(), ids.toSet());

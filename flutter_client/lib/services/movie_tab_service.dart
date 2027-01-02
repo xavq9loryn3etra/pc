@@ -4,6 +4,7 @@ import '../enums/app_mode.dart';
 import '../models/movie.dart';
 import '../widgets/floating_bottom_nav_bar.dart';
 import 'sync/sync_service.dart';
+import '../widgets/pixel_snap.dart';
 
 /// Tracks which movies-mode tab (Home/Search/Favorites/Settings) is active.
 ///
@@ -57,7 +58,7 @@ class MovieTabService {
     // After closing any title open before: closing it may have selected
     // the home's poster again.
     rememberFocus();
-    navigator.push(CupertinoPageRoute(builder: (_) => page));
+    navigator.push(SlidingPageRoute(builder: (_) => page));
     return true;
   }
 

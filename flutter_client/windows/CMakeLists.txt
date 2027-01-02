@@ -67,6 +67,10 @@ add_subdirectory(${FLUTTER_MANAGED_DIR})
 # Application build; see runner/CMakeLists.txt.
 add_subdirectory("runner")
 
+# Keeps drawing effects between launches (see effect_store.cpp).
+add_subdirectory("effect_store")
+add_dependencies(${BINARY_NAME} effect_store)
+
 
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
@@ -108,6 +112,15 @@ if(PLUGIN_BUNDLED_LIBRARIES)
     DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
     COMPONENT Runtime)
 endif()
+
+# After the plugins' files: it takes the place of media_kit's
+# d3dcompiler_47.dll.
+install(TARGETS effect_store RUNTIME DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+  COMPONENT Runtime)
+# The effects Popcorn's own screens need, ready made, for a first launch.
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/effect_store/effects.bin"
+  DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+  COMPONENT Runtime)
 
 # The speech detector's runtime (ONNX Runtime trimmed to what it uses: see
 # native/speech-detector), beside the program: the app loads it from there

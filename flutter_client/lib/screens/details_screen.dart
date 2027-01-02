@@ -140,8 +140,9 @@ class _DetailsScreenState extends State<DetailsScreen> {
   // (see _loadAlsoOn) — the "Also on" logos under the buttons.
   List<StreamingProvider> _alsoOn = const [];
   bool _loading = true;
-  // Whether the skeleton has been taken off the page, a moment after
-  // _loading turns false (see _revealOverSkeleton).
+  // The skeleton fading off the page, a moment after _loading turns false,
+  // then gone (see _revealOverSkeleton).
+  bool _skeletonFading = false;
   bool _skeletonDone = false;
 
   // Whether the header picture and its glow are downloaded and decoded.
@@ -418,6 +419,9 @@ class _DetailsScreenState extends State<DetailsScreen> {
   // How long the still skeleton waits, once the page has slid in, before it
   // starts shimmering.
   static const _shimmerDelay = Duration(milliseconds: 300);
+
+  // How long the skeleton takes to fade off the page.
+  static const _skeletonFade = Duration(milliseconds: 280);
 
   void _onFlagsChanged() {
     if (mounted) setState(() {});
@@ -825,7 +829,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
       );
 
   static String? _logoUrlFor(Movie m) =>
-      m.logoUrl == null ? null : (m.logoHighRes ?? m.logoUrl!);
+      m.logoForWidth(200);
 
   // Longest the skeleton waits on the first season's episodes and the
   // "Also on" row before showing the page anyway.
@@ -956,7 +960,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
     await _slideInDone();
     if (!mounted) return;
     // Build the page under the skeleton, give it a few frames to settle,
-    // then take the skeleton off it (see _revealOverSkeleton). The skeleton
+    // then fade the skeleton off it (see _revealOverSkeleton). The skeleton
     // holds still meanwhile: building and first drawing the whole page
     // takes 50–60 ms on a Galaxy S10 (~95 ms for the first page after
     // launch), and while the shimmer moved, those skipped frames showed as
@@ -967,7 +971,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
     });
     await WidgetsBinding.instance.endOfFrame;
     await Future.delayed(const Duration(milliseconds: 120));
-    if (mounted) setState(() => _skeletonDone = true);
+    if (mounted) setState(() => _skeletonFading = true);
   }
 
   /// Completes once this page's route has finished coming in (at once if
@@ -1824,7 +1828,8 @@ class _DetailsScreenState extends State<DetailsScreen> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      Row(
+                                      GlassGroup(
+                                          child: Row(
                                         children: [
                                           // Hidden entirely (not just disabled) when
                                           // FeatureFlagsService.hidePlayback is on.
@@ -2125,6 +2130,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
                                               provider != null &&
                                               !roomy)
                                             GlassActionButton(
+                                              grouped: true,
                                               width: 50,
                                               onTap: () =>
                                                   _openTrailer(m.trailerUrl!),
@@ -2138,6 +2144,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
                                             Expanded(
                                               flex: 2,
                                               child: GlassActionButton(
+                                                grouped: true,
                                                 onTap: () =>
                                                     _openTrailer(m.trailerUrl!),
                                                 child: const Row(
@@ -2190,6 +2197,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
                                             Expanded(
                                               flex: 2,
                                               child: GlassActionButton(
+                                                grouped: true,
                                                 onTap: _toggleFavorite,
                                                 child: Row(
                                                   mainAxisAlignment:
@@ -2212,12 +2220,13 @@ class _DetailsScreenState extends State<DetailsScreen> {
                                             )
                                           else
                                             GlassActionButton(
+                                              grouped: true,
                                               width: 50,
                                               onTap: _toggleFavorite,
                                               child: _likeIcon(),
                                             ),
                                         ],
-                                      ),
+                                      )),
                                       if (provider != null)
                                         Padding(
                                           padding: const EdgeInsets.only(
@@ -2273,6 +2282,8 @@ class _DetailsScreenState extends State<DetailsScreen> {
                                     // Season picker — shared with the
                                     // player's episode browser.
                                     SeasonPicker(
+                                      // On the page's plain black.
+                                      flat: true,
                                       seasons: m.seasons!
                                           .where(
                                             (s) =>
@@ -2416,9 +2427,10 @@ class _DetailsScreenState extends State<DetailsScreen> {
   /// Skeleton → page reveal: once loaded, the page is built *underneath*
   /// the still-opaque skeleton (so its expensive first frames — layout,
   /// uploading the big header images — happen out of sight), then the
-  /// skeleton is taken off it in one cheap frame. Not faded off: a
-  /// full-screen fade is drawn to a layer of its own on every frame, over
-  /// the page's glass, and its 350ms stuttered on phones that otherwise
+  /// skeleton fades off it (owner, 2 Jan 2027: taken off in one frame, the
+  /// page popped in). Its colours fade, not the whole of it at once (an
+  /// Opacity): that's drawn to a full-screen layer of its own on every
+  /// frame, over the page's glass, and stuttered on phones that otherwise
   /// kept up.
   Widget _revealOverSkeleton(Widget page) {
     return Stack(
@@ -2465,10 +2477,22 @@ class _DetailsScreenState extends State<DetailsScreen> {
         if (!_skeletonDone)
           IgnorePointer(
             ignoring: !_loading,
-            child: ColoredBox(
-              color: AppTheme.scaffoldColor,
-              // Still while the page slides in (see SkeletonDetails).
-              child: SkeletonDetails(animate: _slidIn),
+            child: RepaintBoundary(
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(begin: 1, end: _skeletonFading ? 0 : 1),
+                duration: _skeletonFade,
+                curve: Curves.easeOut,
+                onEnd: () {
+                  if (_skeletonFading && mounted) {
+                    setState(() => _skeletonDone = true);
+                  }
+                },
+                builder: (context, left, _) => ColoredBox(
+                  color: AppTheme.scaffoldColor.withValues(alpha: left),
+                  // Still while the page slides in (see SkeletonDetails).
+                  child: SkeletonDetails(animate: _slidIn, opacity: left),
+                ),
+              ),
             ),
           ),
       ],

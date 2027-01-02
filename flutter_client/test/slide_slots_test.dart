@@ -76,8 +76,8 @@ void main() {
     expect(
         [m.storageKey, m.title, m.backdropHighRes, m.textlessPosterHighRes],
         [was.storageKey, was.title, was.backdropHighRes, was.textlessPosterHighRes]);
-    expect([m.logoHighRes, m.logoAspectRatio, m.genres, m.certification],
-        [was.logoHighRes, 2.5, was.genres, 'PG-13']);
+    expect([m.logoForWidth(200), m.logoAspectRatio, m.genres, m.certification],
+        [was.logoForWidth(200), 2.5, was.genres, 'PG-13']);
     expect([m.trailerUrl, m.description], [was.trailerUrl, was.description]);
     expect(await HeroStandIns.load(AppMode.anime), isEmpty);
   });

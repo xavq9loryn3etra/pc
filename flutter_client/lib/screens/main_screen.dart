@@ -8,6 +8,7 @@ import '../services/movie_tab_service.dart';
 import '../widgets/floating_bottom_nav_bar.dart';
 import '../widgets/tv_focus.dart';
 import 'movie_tab_shell.dart';
+import '../widgets/pixel_snap.dart';
 
 // MainScreen is the app's first/only route (ModeSelectorScreen replaces
 // itself with this via pushReplacement), so there's nothing left to pop —
@@ -175,7 +176,8 @@ class MainScreenRoute extends PageRouteBuilder<void> {
             ).drive(_asideTween)
           : const AlwaysStoppedAnimation(Offset.zero),
       transformHitTests: false,
-      child: FadeTransition(opacity: animation, child: child),
+      child: PixelSnap(
+          child: FadeTransition(opacity: animation, child: child)),
     );
   }
 }

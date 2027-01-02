@@ -48,6 +48,10 @@ class GlassBlur extends StatefulWidget {
   /// closed. Small, and sharing the grouped backdrop, it costs little.
   final bool keepsFrost;
 
+  /// No blur at all, only the tint the child brings: over a background
+  /// that's one plain colour, where blurred or not looks the same.
+  final bool flat;
+
   final Widget child;
 
   const GlassBlur({
@@ -60,6 +64,7 @@ class GlassBlur extends StatefulWidget {
     this.reducedTint = Colors.black,
     this.paused = false,
     this.keepsFrost = false,
+    this.flat = false,
     required this.child,
   });
 
@@ -131,6 +136,16 @@ class _GlassBlurState extends State<GlassBlur> {
     _pageMoving = _routeMoving;
   }
 
+  // Flat until just now (a switch turned off): its blur comes in over the
+  // child's tint alone, not out of black, until the page next moves.
+  bool _wasFlat = false;
+
+  @override
+  void didUpdateWidget(GlassBlur old) {
+    super.didUpdateWidget(old);
+    if (old.flat && !widget.flat) _wasFlat = true;
+  }
+
   // Waits a moment before the blur starts up again (see _onRouteStatus).
   Timer? _settle;
 
@@ -149,6 +164,7 @@ class _GlassBlurState extends State<GlassBlur> {
     final moving = _routeMoving;
     _settle?.cancel();
     if (moving) {
+      _wasFlat = false;
       if (!_pageMoving) setState(() => _pageMoving = true);
     } else if (_pageMoving) {
       _settle = Timer(_settleDelay, () {
@@ -169,7 +185,10 @@ class _GlassBlurState extends State<GlassBlur> {
     return ValueListenableBuilder<bool>(
       valueListenable: VisualEffectsService().reduceGlass,
       builder: (context, reduce, child) {
+        // Flat: never the solid tint either (but for plain glass).
+        final clear = !reduce && (widget.flat || _wasFlat);
         final on = !reduce &&
+            !widget.flat &&
             (!_pageMoving || widget.keepsFrost) &&
             !widget.paused &&
             widget.sigma > 0;
@@ -188,7 +207,7 @@ class _GlassBlurState extends State<GlassBlur> {
             final tinted = DecoratedBox(
               decoration: BoxDecoration(
                 color: Color.lerp(widget.reducedTint,
-                    widget.reducedTint.withValues(alpha: 0), t),
+                    widget.reducedTint.withValues(alpha: 0), clear ? 1 : t),
               ),
               child: child,
             );
@@ -335,6 +354,28 @@ class GlassCircleButton extends StatelessWidget {
   }
 }
 
+/// Glass buttons side by side on one picture, sharing one blur between them
+/// ([GlassBlur.grouped]): a blur each cost a Galaxy S10 some 3 ms a frame.
+/// Only for glass drawn straight after one another, with nothing but what's
+/// already behind them showing through — not glass the page scrolls under,
+/// which belongs to the app's own group.
+class GlassGroup extends StatefulWidget {
+  final Widget child;
+
+  const GlassGroup({super.key, required this.child});
+
+  @override
+  State<GlassGroup> createState() => _GlassGroupState();
+}
+
+class _GlassGroupState extends State<GlassGroup> {
+  final _key = BackdropKey();
+
+  @override
+  Widget build(BuildContext context) =>
+      BackdropGroup(backdropKey: _key, child: widget.child);
+}
+
 /// A 50px-tall frosted-glass pill (round at [width] 50) for secondary
 /// actions — the details screen's Trailer and Like, Settings' Export and
 /// Import: the backdrop blurred under a dark tint, with a faint edge.
@@ -343,11 +384,15 @@ class GlassActionButton extends StatelessWidget {
   final VoidCallback onTap;
   final double? width;
 
+  /// Shares its blur with the others in its [GlassGroup].
+  final bool grouped;
+
   const GlassActionButton({
     super.key,
     required this.child,
     required this.onTap,
     this.width,
+    this.grouped = false,
   });
 
   static const _shape = StadiumBorder();
@@ -360,6 +405,7 @@ class GlassActionButton extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(30),
         child: GlassBlur(
+          grouped: grouped,
           reducedTint: Colors.black,
           child: Material(
             color: glassTint(context),
@@ -399,24 +445,41 @@ class GlassSwitch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final onChanged = this.onChanged;
+    if (onChanged == null) {
+      return Semantics(
+        toggled: value,
+        enabled: false,
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: CustomPaint(
+            size: const Size(52, 32),
+            painter: _GreyedSwitchPainter(
+              on: value,
+              track: value
+                  ? (activeColor ?? AppTheme.accent)
+                  : glassTint(context),
+              edge: value ? Colors.transparent : kGlassEdge,
+            ),
+          ),
+        ),
+      );
+    }
     return Semantics(
       toggled: value,
-      enabled: onChanged != null,
-      child: Opacity(
-        opacity: onChanged == null ? 0.4 : 1,
-        child: MouseRegion(
-          cursor: onChanged == null
-              ? SystemMouseCursors.basic
-              : SystemMouseCursors.click,
+      enabled: true,
+      child: MouseRegion(
+          cursor: SystemMouseCursors.click,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: onChanged == null ? null : () => onChanged(!value),
+            onTap: () => onChanged(!value),
             child: Padding(
               padding: const EdgeInsets.all(8),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(16),
                 child: GlassBlur(
                   reducedTint: Colors.black,
+                  // On, it's filled: nothing shows through.
+                  flat: value,
                   child: AnimatedContainer(
                     duration: _duration,
                     curve: Curves.easeOut,
@@ -452,9 +515,53 @@ class GlassSwitch extends StatelessWidget {
             ),
           ),
         ),
-      ),
     );
   }
+}
+
+/// A [GlassSwitch] that can't be flipped, at 0.4 of its strength. Each part
+/// painted that faint, the knob in a hole in the track, which looks the same
+/// as the whole switch faded: an Opacity over it took a layer of its own on
+/// every frame Settings was open.
+class _GreyedSwitchPainter extends CustomPainter {
+  final bool on;
+  final Color track;
+  final Color edge;
+
+  const _GreyedSwitchPainter(
+      {required this.on, required this.track, required this.edge});
+
+  static const _strength = 0.4;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    Color faint(Color c) => c.withValues(alpha: c.a * _strength);
+    final shape = RRect.fromRectAndRadius(
+        Offset.zero & size, Radius.circular(size.height / 2));
+    final knob = Rect.fromCircle(
+        center: Offset(on ? size.width - 16 : 16, size.height / 2), radius: 12);
+    canvas.drawPath(
+      Path()
+        ..fillType = PathFillType.evenOdd
+        ..addRRect(shape)
+        ..addOval(knob),
+      Paint()..color = faint(track),
+    );
+    canvas.drawOval(
+        knob, Paint()..color = faint(on ? Colors.black : Colors.white));
+    if (edge.a > 0) {
+      canvas.drawRRect(
+        shape.deflate(0.5),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..color = faint(edge),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_GreyedSwitchPainter old) =>
+      old.on != on || old.track != track || old.edge != edge;
 }
 
 /// A frosted-glass pill with an optional [icon] before its [label] and an
@@ -497,6 +604,9 @@ class GlassPillButton extends StatelessWidget {
   /// 2027: bare, it looked stuck on, with a big gap after the label).
   final Widget? action;
 
+  /// On a plain background: no blur (see [GlassBlur.flat]).
+  final bool flat;
+
   /// A circle with just the icon, where there's no room for the label (see
   /// [labelsThatFit]); the label is still read out, and its tooltip.
   final bool iconOnly;
@@ -516,6 +626,7 @@ class GlassPillButton extends StatelessWidget {
     this.progress,
     this.busy = false,
     this.grouped = false,
+    this.flat = false,
     this.action,
     this.iconOnly = false,
     this.iconWidget,
@@ -594,6 +705,7 @@ class GlassPillButton extends StatelessWidget {
             borderRadius: BorderRadius.circular(wide ? 24 : 20),
             child: GlassBlur(
               grouped: grouped,
+              flat: flat,
               reducedTint: Colors.black,
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 180),

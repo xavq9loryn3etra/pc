@@ -38,6 +38,9 @@ class SeasonPicker extends StatefulWidget {
   /// See GlassPillButton.large.
   final bool? large;
 
+  /// See GlassBlur.flat.
+  final bool flat;
+
   const SeasonPicker({
     super.key,
     required this.seasons,
@@ -46,6 +49,7 @@ class SeasonPicker extends StatefulWidget {
     this.bare = false,
     this.menuTapGroup,
     this.large,
+    this.flat = false,
   });
 
   static String nameOf(int seasonNumber) =>
@@ -167,6 +171,7 @@ class _SeasonPickerState extends State<SeasonPicker>
         child: widget.bare
             ? _bareButton(context)
             : GlassPillButton(
+                flat: widget.flat,
                 large: widget.large,
                 label: SeasonPicker.nameOf(widget.current),
                 trailingIcon: Icons.keyboard_arrow_down_rounded,

@@ -7,6 +7,7 @@ import 'package:shimmer/shimmer.dart';
 import '../models/movie.dart';
 import '../services/tv_device.dart';
 import '../theme/app_theme.dart';
+import 'artwork_glow.dart' show FadingCoverImage;
 import 'floating_bottom_nav_bar.dart' show SideColumnScope;
 import 'glass_blur.dart';
 import 'glass_dialog.dart' show GlassSheetScope;
@@ -135,12 +136,12 @@ class EpisodeCard extends StatelessWidget {
       final width = constraints.maxWidth;
       final imageHeight = _imageHeight(width);
 
-      final card = ClipRRect(
+      return ClipRRect(
         borderRadius: BorderRadius.circular(_radius),
         child: Stack(
           fit: StackFit.expand,
           children: [
-            EpisodeBackdrop(image: image),
+            EpisodeBackdrop(image: image, grey: unreleased),
             if (image != null)
               Positioned(
                 top: 0,
@@ -299,22 +300,8 @@ class EpisodeCard extends StatelessWidget {
           ],
         ),
       );
-
-      // Not out yet: greyed out, and inert (see onTap).
-      return unreleased
-          ? ColorFiltered(colorFilter: greyscale, child: card)
-          : card;
     });
   }
-
-  /// Drains the colour out of an episode that hasn't aired yet. Shared
-  /// with the player's episode browser.
-  static const greyscale = ColorFilter.matrix([
-    0.2126, 0.7152, 0.0722, 0, 0, //
-    0.2126, 0.7152, 0.0722, 0, 0, //
-    0.2126, 0.7152, 0.0722, 0, 0, //
-    0, 0, 0, 1, 0, //
-  ]);
 }
 
 /// An [EpisodeCard] while its season loads: the same size and layout, with
@@ -411,7 +398,11 @@ class EpisodeBackdrop extends StatelessWidget {
   /// How much the image is darkened (0–1) for the text on it.
   final double dim;
 
-  const EpisodeBackdrop({super.key, required this.image, this.dim = 0.45});
+  /// Without its colours: an episode that isn't out yet.
+  final bool grey;
+
+  const EpisodeBackdrop(
+      {super.key, required this.image, this.dim = 0.45, this.grey = false});
 
   /// The width [image] is decoded at — for preloading it (see
   /// precacheNetworkImage), so it paints on the first frame.
@@ -425,17 +416,16 @@ class EpisodeBackdrop extends StatelessWidget {
       children: [
         // Plain, not colour-boosted like the glass: behind a popup's text
         // the boost was too loud.
+        fallback,
         if (image != null)
-          CachedNetworkImage(
-            imageUrl: image!,
-            memCacheWidth: cacheWidth,
-            fit: BoxFit.cover,
-            filterQuality: FilterQuality.medium,
-            placeholder: (_, __) => fallback,
-            errorWidget: (_, __, ___) => fallback,
-          )
-        else
-          fallback,
+          FadingCoverImage(
+            key: ValueKey(image),
+            url: image!,
+            cacheWidth: cacheWidth,
+            fadeFrom: 1,
+            grey: grey,
+            fadeIn: const Duration(milliseconds: 300),
+          ),
         ColoredBox(color: Colors.black.withValues(alpha: dim)),
       ],
     );
@@ -494,6 +484,20 @@ class EpisodeStill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // On a card: drawn in one go, the fade in the picture itself. Masked,
+    // dimmed and greyed, a card took up to four layers of its own on every
+    // frame it scrolled, some 30 at once on a title page (Galaxy S10).
+    if (preview == null && !fadeRight) {
+      return FadingCoverImage(
+        key: ValueKey(image),
+        url: image,
+        cacheWidth: decodeWidth,
+        fadeFrom: 0.6,
+        opacity: dimmed ? 0.5 : 1,
+        grey: dimmed,
+        fadeIn: const Duration(milliseconds: 200),
+      );
+    }
     final faded = _fade(
       Alignment.bottomCenter,
       const [0, 0.6, 1],

@@ -10,6 +10,7 @@ import '../widgets/screen_shade.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/floating_bottom_nav_bar.dart';
 import '../widgets/smooth_scroll_controller.dart';
+import '../widgets/pixel_snap.dart';
 
 class FavoritesScreen extends StatefulWidget {
   const FavoritesScreen({super.key});
@@ -73,7 +74,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
       // Navigate to full screen on mobile
       await Navigator.push(
         context,
-        CupertinoPageRoute(builder: (_) => DetailsScreen(movie: movie)),
+        SlidingPageRoute(builder: (_) => DetailsScreen(movie: movie)),
       );
       // Refresh list on return (in case item was removed)
       _loadFavorites();

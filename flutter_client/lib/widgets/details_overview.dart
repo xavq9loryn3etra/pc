@@ -1,6 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:shimmer/shimmer.dart';
+import 'loading_sheen.dart';
 import 'smooth_scroll_controller.dart';
 
 import '../models/movie.dart';
@@ -489,11 +489,7 @@ class PersonPhoto extends StatelessWidget {
               ),
             ),
     );
-    final loading = Shimmer.fromColors(
-      baseColor: Colors.grey[900]!,
-      highlightColor: Colors.grey[800]!,
-      child: const ColoredBox(color: Colors.black),
-    );
+    const loading = LoadingSheen();
     final photo = SizedBox(
       width: size,
       height: h,

@@ -1,0 +1,4 @@
+LIBRARY d3dcompiler_47
+EXPORTS
+  D3DCompile=PopcornD3DCompile
+  D3DDisassemble=PopcornD3DDisassemble

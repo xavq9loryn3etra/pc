@@ -103,6 +103,26 @@ class TorrentEngineService {
   AppLifecycleListener? _lifecycle;
   StreamSubscription<List<ConnectivityResult>>? _meteredWatch;
 
+  bool _onMobileData = false;
+  bool _uploadEased = false;
+
+  // (A no-op with an engine build that predates it.)
+  void _applyUploadProfile() => engine.setMetered(_onMobileData || _uploadEased);
+
+  /// While the film playing is struggling ([eased]: see UploadEasing), the
+  /// engine uploads as little as on mobile data, leaving a slow line to the
+  /// download.
+  void easeUpload(bool eased) {
+    if (!_initialized || eased == _uploadEased) return;
+    _uploadEased = eased;
+    try {
+      _applyUploadProfile();
+      print('[engine] uploading ${eased ? 'eased: the film comes first' : 'as usual'}');
+    } catch (e) {
+      print('Error easing the upload: $e');
+    }
+  }
+
   /// Tells the engine when the device moves between mobile data and
   /// Wi-Fi/ethernet, so on mobile data it uploads little and keeps few
   /// peers unchoked (see LibtorrentFlutter.setMetered; a no-op with an
@@ -112,10 +132,11 @@ class TorrentEngineService {
       try {
         if (links.contains(ConnectivityResult.wifi) ||
             links.contains(ConnectivityResult.ethernet)) {
-          engine.setMetered(false);
+          _onMobileData = false;
         } else if (links.contains(ConnectivityResult.mobile)) {
-          engine.setMetered(true);
+          _onMobileData = true;
         }
+        _applyUploadProfile();
       } catch (e) {
         print('Error setting the metered profile: $e');
       }
@@ -402,7 +423,7 @@ class TorrentEngineService {
       } else {
         _hadData.remove(key);
       }
-      id = engine.addMagnet(magnetUri, savePath);
+      id = await engine.addMagnetInBackground(magnetUri, savePath);
       _idsByHash[key] = id;
     }
     // In case `id` refers to a torrent paused earlier (see startStream).
@@ -1267,6 +1288,7 @@ class TorrentEngineService {
     }
     // Nothing of this session survives: a later init() starts afresh.
     _initialized = false;
+    _uploadEased = false;
     _idsByHash.clear();
     _streaming.clear();
     _warmStreams.clear();

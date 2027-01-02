@@ -22,6 +22,7 @@ import 'screens/no_internet_overlay.dart';
 import 'screens/splash_screen.dart';
 import 'theme/app_theme.dart';
 import 'widgets/app_message.dart';
+import 'widgets/effects_rehearsal.dart';
 import 'widgets/glass_blur.dart';
 import 'widgets/mouse_drag_scroll.dart';
 import 'widgets/tv_focus.dart';
@@ -55,6 +56,7 @@ import 'services/video_chip.dart';
 import 'services/window_full_screen.dart';
 import 'services/update_installer.dart';
 import 'services/windows_app_folder.dart';
+import 'services/windows_settings_store.dart';
 
 void main() async {
   // Errors nothing else caught: logged, never the end of the app.
@@ -157,6 +159,7 @@ void main() async {
   // Each startup step on its own: one that fails (say, a settings file cut
   // short by a power cut) leaves that service on its defaults, rather than
   // stopping the app before its first frame and leaving an empty window.
+  WindowsSettingsStore.install(WindowsAppFolder.settingsDir);
   await _initStep('prefs', _recoverCorruptPrefs);
   await _initStep('WindowFullScreen', WindowFullScreen.init);
   // When each synced item last changed: read before anything can change.
@@ -333,6 +336,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   // splash waits for it (up to a cap) when that's the next screen, so the
   // selector doesn't open on an empty background.
   bool _selectorWarm = false;
+  // Whether the drawing effects are prepared, where that's needed.
+  bool _rehearsed = !EffectsRehearsal.needed;
   String _maintenanceMsg = "";
   String _updateMsg = "";
   String _updateUrl = "";
@@ -736,13 +741,22 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
                   backgroundColor: AppTheme.scaffoldColor,
                   body: Stack(
                     children: [
+                      // Over this Scaffold's black, not under it: Skia
+                      // leaves out what a whole window of it would cover.
+                      if (!_rehearsed)
+                        Positioned.fill(
+                          child: EffectsRehearsal(
+                            onDone: () => setState(() => _rehearsed = true),
+                          ),
+                        ),
                       SplashScreen(
-                        ready: _currentScreen != _AppScreen.checking &&
+                        ready: _rehearsed &&
+                            _currentScreen != _AppScreen.checking &&
                             (_currentScreen != _AppScreen.modeSelector ||
                                 _selectorWarm),
                         onFinished: _onSplashFinished,
                       ),
-                      const _ShaderWarmup(),
+                      if (!EffectsRehearsal.needed) const _ShaderWarmup(),
                     ],
                   ),
                 ),

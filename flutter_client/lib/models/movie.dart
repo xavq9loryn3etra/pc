@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+import 'dart:ui' show PlatformDispatcher;
+
 import '../services/tv_device.dart';
 
 class Movie {
@@ -93,17 +96,35 @@ class Movie {
   /// A w500 poster's address at the size [textlessPosterHighRes] uses.
   static String posterHighRes(String poster) => poster.replaceFirst(
       '/w500/', TvDevice.isLowMemory ? '/w780/' : '/original/');
-  // `logoUrl` is also built from TMDB's w500 tier. Logos are usually wide,
-  // short wordmarks, so a 500px-wide source can have well under 200px of
-  // real height — same shortfall as backdrop for the couple of places a
-  // logo renders large (the hero banners' ~100-150px logo, the details
-  // page's 200px-wide hero header logo). No-op for the rare SVG logo path,
-  // since TMDB serves those unscaled regardless of the size segment.
-  // A weak TV or an HD one: w780 (some 240 KB, still sharp at the hero's
-  // logo size there) instead of an original of several MB.
-  String? get logoHighRes => logoUrl?.replaceFirst(
-      '/w500/',
-      TvDevice.isLowMemory || TvDevice.hdScreen ? '/w780/' : '/original/');
+  static const _logoWidths = [300, 500, 780, 1280, 1920];
+
+  /// The title's logo to draw [width] wide: TMDB's smallest copy that's
+  /// sharp at that on this screen. Not the original, often 3,000 to 5,000
+  /// wide: shrinking a picture much more than by half, Flutter skips over
+  /// most of it, and a logo with fine detail came out jagged (Avengers:
+  /// Doomsday's, 13 times smaller on a PC's start screen; owner, 2 Jan
+  /// 2027). It was also some 7 MB to download, against 0.2.
+  String? logoForWidth(double width) {
+    final views = PlatformDispatcher.instance.views;
+    final pixels = width * (views.isEmpty ? 1 : views.first.devicePixelRatio);
+    final size = logoSize(pixels,
+        small: TvDevice.isLowMemory || TvDevice.hdScreen);
+    return logoUrl?.replaceFirst('/w500/', '/w$size/');
+  }
+
+  /// TMDB's size for a logo drawn [pixels] wide; [small]: a weak TV or an HD
+  /// one, never over 780.
+  static int logoSize(double pixels, {bool small = false}) =>
+      _logoWidths.firstWhere(
+        (w) => w >= pixels || (small && w >= 780),
+        orElse: () => _logoWidths.last,
+      );
+
+  /// As [logoForWidth], for a logo drawn [height] tall (and no wider than
+  /// [maxWidth]).
+  String? logoForHeight(double height, {double maxWidth = double.infinity}) =>
+      logoForWidth(math.min(height * (logoAspectRatio ?? 4), maxWidth));
+
   // Mappings for UI compatibility
   DateTime? get releaseDate => DateTime(year);
   double get voteAverage => double.tryParse(rating) ?? 0.0;

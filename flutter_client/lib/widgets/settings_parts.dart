@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
@@ -8,6 +7,7 @@ import 'floating_bottom_nav_bar.dart';
 import 'glass_blur.dart';
 import 'screen_scaffold.dart';
 import 'screen_shade.dart';
+import 'pixel_snap.dart';
 
 /// The pieces Settings and its pages are built from, grouped like Apple's
 /// settings: each section's rows on one frosted card, a short note under
@@ -257,7 +257,7 @@ class SettingsSwitchRow extends StatelessWidget {
 /// Opens [page] (one of Settings' own pages) over Settings, sliding in as
 /// a title's page does — in the side column, on a wide window.
 Future<void> openSettingsPage(BuildContext context, Widget page) =>
-    Navigator.of(context).push(CupertinoPageRoute<void>(builder: (_) => page));
+    Navigator.of(context).push(SlidingPageRoute<void>(builder: (_) => page));
 
 /// One of Settings' own pages (Sync, Gemini key): a back button and its
 /// title at the top, over the Settings tab's glow, and [children] in a

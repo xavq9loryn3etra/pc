@@ -111,23 +111,9 @@ class _TabGlowState extends State<TabGlow> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     return IgnorePointer(
-      child: AnimatedBuilder(
-        animation: _bloom,
-        builder: (context, child) {
-          final t = Curves.easeOutCubic.transform(_bloom.value);
-          return Opacity(
-            opacity: t,
-            child: Transform.scale(
-              scaleY: 0.5 + 0.5 * t,
-              alignment: Alignment.topCenter,
-              child: child,
-            ),
-          );
-        },
-        child: CustomPaint(
-          painter: _TabGlowPainter(widget.colors, AskClock.time),
-          size: Size.infinite,
-        ),
+      child: CustomPaint(
+        painter: _TabGlowPainter(widget.colors, AskClock.time, _bloom),
+        size: Size.infinite,
       ),
     );
   }
@@ -137,10 +123,19 @@ class _TabGlowPainter extends CustomPainter {
   final List<Color> colors;
   final ValueListenable<double> time;
 
-  _TabGlowPainter(this.colors, this.time) : super(repaint: time);
+  /// The bloom down from the top, painted into the colours themselves: as
+  /// an Opacity over the glow it took a layer most of the screen big on
+  /// every frame, and ran late for its whole 1.4 s on a Galaxy S10.
+  final Animation<double> bloom;
+
+  _TabGlowPainter(this.colors, this.time, this.bloom)
+      : super(repaint: Listenable.merge([time, bloom]));
 
   @override
   void paint(Canvas canvas, Size size) {
+    final t = Curves.easeOutCubic.transform(bloom.value);
+    if (t <= 0) return;
+    canvas.scale(1, 0.5 + 0.5 * t);
     final w = size.width, h = size.height;
     final seconds = time.value;
     // As Ask's: where each sits across the top, how strong, how far down.
@@ -159,7 +154,7 @@ class _TabGlowPainter extends CustomPainter {
         radius,
         Paint()
           ..shader = RadialGradient(colors: [
-            color.withValues(alpha: alpha * 0.85),
+            color.withValues(alpha: alpha * 0.85 * t),
             color.withValues(alpha: 0),
           ]).createShader(Rect.fromCircle(center: centre, radius: radius)),
       );
@@ -167,5 +162,6 @@ class _TabGlowPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_TabGlowPainter old) => old.colors != colors;
+  bool shouldRepaint(_TabGlowPainter old) =>
+      old.colors != colors || old.bloom != bloom;
 }

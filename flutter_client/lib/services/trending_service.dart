@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:io' show Platform;
+import 'dart:ui' as ui;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
@@ -51,7 +53,7 @@ class TrendingItem {
         subtitle: json['subtitle'] as String,
         imageUrl: original(json['imageUrl'] as String),
         wideImageUrl: _originalOrNull(json['wideImageUrl'] as String?),
-        logoUrl: _originalOrNull(json['logoUrl'] as String?),
+        logoUrl: _notOriginal(json['logoUrl'] as String?),
       );
 
   static final _tmdbSize = RegExp(r'(image\.tmdb\.org/t/p/)w\d+/');
@@ -64,6 +66,11 @@ class TrendingItem {
   @visibleForTesting
   static String original(String url) =>
       url.replaceFirstMapped(_tmdbSize, (m) => '${m[1]}original/');
+
+  // A logo saved as the original by versions up to 5.0.1: it came out
+  // jagged shrunk that much (see Movie.logoForWidth).
+  static String? _notOriginal(String? url) =>
+      url?.replaceFirst('/t/p/original/', '/t/p/w780/');
 
   static String? _originalOrNull(String? url) =>
       url == null ? null : original(url);
@@ -176,12 +183,29 @@ class TrendingService {
         CachedNetworkImageProvider(item.imageFor(wide: size.width > size.height)));
   }
 
-  /// A slide's title logo: the original, decoded at its box's size (80
-  /// tall).
+  /// How much bigger a slide's logo is on a wide window or a tablet than
+  /// on a phone: with the window's height, up to 1.75 times (owner, 2 Dec
+  /// 2026: it looked tiny full screen on a PC).
+  static double slideLogoScale(Size screen) =>
+      screen.width >= 900 ? (screen.height / 650).clamp(1.0, 1.75) : 1.0;
+
+  // The biggest it gets on this device, whatever the window's size now.
+  static double get _slideLogoScale {
+    final views = ui.PlatformDispatcher.instance.views;
+    if (Platform.isWindows || Platform.isMacOS || views.isEmpty) return 1.75;
+    return slideLogoScale(
+        views.first.physicalSize / views.first.devicePixelRatio);
+  }
+
+  /// A slide's title logo, decoded at its box's size (80 tall, or more:
+  /// see [slideLogoScale]).
   static ImageProvider slideLogo(BuildContext context, String url) =>
       ResizeImage.resizeIfNeeded(
           null,
-          (80 * MediaQuery.devicePixelRatioOf(context)).round(),
+          (80 *
+                  slideLogoScale(MediaQuery.sizeOf(context)) *
+                  MediaQuery.devicePixelRatioOf(context))
+              .round(),
           CachedNetworkImageProvider(url));
 
   /// Gets the mode selector's first slide fully ready — list, background
@@ -260,7 +284,8 @@ class TrendingService {
               movies[i].image!.replaceFirst('/w500/', '/original/'),
           wideImageUrl: details[i]?.backdropHighRes ??
               movies[i].backdropHighRes,
-          logoUrl: details[i]?.logoHighRes,
+          logoUrl: details[i]?.logoForHeight(80 * _slideLogoScale,
+              maxWidth: 260 * _slideLogoScale),
         ),
     ];
   }

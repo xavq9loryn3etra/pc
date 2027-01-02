@@ -55,7 +55,7 @@ class MovieHeroBanner extends StatelessWidget {
   static String _backdropUrlFor(Movie m) =>
       m.backdropHighRes ?? m.backdrop ?? m.posterUrl ?? '';
   static String? _logoUrlFor(Movie m) =>
-      m.logoUrl == null ? null : (m.logoHighRes ?? m.logoUrl!);
+      m.logoForHeight(_logoHeight);
   // Tall, as Apple TV's, with the content low on the picture.
   static const double _height = 620;
   static const double _backdropCacheHeight = 600; // slightly higher for hero
@@ -226,7 +226,8 @@ class MovieHeroBanner extends StatelessWidget {
               listenable: heroResumeChanges,
               builder: (context, _) {
                 final resuming = heroResumable(movie);
-                return Row(
+                return GlassGroup(
+                  child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 HeroMainButton(
@@ -242,6 +243,7 @@ class MovieHeroBanner extends StatelessWidget {
                 if (resuming != null) ...[
                   const SizedBox(width: 12),
                   GlassActionButton(
+                    grouped: true,
                     width: 50,
                     onTap: () => onInfo(movie),
                     child: const Icon(
@@ -253,6 +255,7 @@ class MovieHeroBanner extends StatelessWidget {
                 ] else if (movie.trailerUrl != null) ...[
                   const SizedBox(width: 12),
                   GlassActionButton(
+                    grouped: true,
                     width: 50,
                     onTap: () => onTrailer(movie),
                     child: const Icon(
@@ -269,6 +272,7 @@ class MovieHeroBanner extends StatelessWidget {
                     final liked = SavedMoviesService()
                         .isFavorite(movie.id, type: movie.type);
                     return GlassActionButton(
+                      grouped: true,
                       width: 50,
                       onTap: () => SavedMoviesService().toggleFavorite(movie),
                       child: Icon(
@@ -282,7 +286,7 @@ class MovieHeroBanner extends StatelessWidget {
                   },
                 ),
               ],
-                );
+                ));
               },
             )
                 .animate(value: from)

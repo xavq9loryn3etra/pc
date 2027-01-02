@@ -151,7 +151,7 @@ class _EpisodeDrawerState extends State<EpisodeDrawer>
                                 height: 50,
                                 width: 120,
                                 child: CachedNetworkImage(
-                                  imageUrl: widget.movie.logoUrl!,
+                                  imageUrl: widget.movie.logoForWidth(120)!,
                                   fit: BoxFit.contain,
                                   alignment: Alignment.centerLeft,
                                   memCacheHeight:

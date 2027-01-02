@@ -154,7 +154,8 @@ extension _PlayerOverlays on _PlayerScreenState {
                     Padding(
                       padding: EdgeInsets.only(bottom: wide ? 10 : 6),
                       child: CachedNetworkImage(
-                        imageUrl: widget.details.logoUrl!,
+                        imageUrl:
+                            widget.details.logoForHeight(wide ? 120 : 64)!,
                         height: wide ? 120 : 64,
                         fit: BoxFit.contain,
                         alignment: Alignment.centerLeft,

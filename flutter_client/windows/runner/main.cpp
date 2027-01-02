@@ -156,6 +156,20 @@ bool TakeOverFromOtherCopy(HANDLE mutex) {
 }  // namespace
 #endif
 
+// Loads Popcorn's own d3dcompiler_47.dll, which keeps drawing effects
+// between launches (windows/effect_store), by its full path: Flutter's ANGLE
+// takes the one already loaded, and would look in Windows' folder otherwise.
+static void LoadEffectStore() {
+  wchar_t path[MAX_PATH];
+  const DWORD length = ::GetModuleFileNameW(nullptr, path, MAX_PATH);
+  if (length == 0 || length >= MAX_PATH) return;
+  wchar_t *name = ::wcsrchr(path, L'\\');
+  if (!name) return;
+  const std::wstring library =
+      std::wstring(path, name + 1) + L"d3dcompiler_47.dll";
+  ::LoadLibraryW(library.c_str());
+}
+
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
 #ifndef _DEBUG
@@ -180,6 +194,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // Initialize COM, so that it is available for use in the library and/or
   // plugins.
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+
+  LoadEffectStore();
 
   flutter::DartProject project(L"data");
 

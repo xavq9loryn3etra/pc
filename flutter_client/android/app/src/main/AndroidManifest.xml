@@ -42,6 +42,13 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
+            <!-- Popcorn opens links itself (DeepLinkService, app_links).
+                 Flutter's own handling, on by default, took each one too and
+                 failed on it (Sentry POPCORN-D). -->
+            <meta-data
+              android:name="flutter_deeplinking_enabled"
+              android:value="false"
+              />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>

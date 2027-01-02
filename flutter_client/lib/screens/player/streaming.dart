@@ -314,6 +314,7 @@ extension _PlayerStreaming on _PlayerScreenState {
     // See the _stallWatchdogTimer field doc for why this exists.
     _stallWatchdogTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       _checkForStall();
+      _easeUploadIfStruggling();
     });
   }
 
@@ -556,6 +557,19 @@ extension _PlayerStreaming on _PlayerScreenState {
       _currentStream.infoHash.toLowerCase() == _patientHash
           ? _PlayerScreenState._openingDataWaitRemembered
           : _PlayerScreenState._openingDataWait;
+
+  /// Has uploading make way while the film is short of data (see
+  /// UploadEasing).
+  void _easeUploadIfStruggling() {
+    if (!mounted) return;
+    final at = _currentPosition.inMilliseconds / 1000;
+    final buffered = player.state.buffer.inMilliseconds / 1000;
+    TorrentEngineService.instance.easeUpload(_uploadEasing.look(
+      waiting: _isMediaOpening || _isBuffering,
+      ahead: math.max(buffered, _downloadedAhead(at) ?? 0) - at,
+      left: _duration.inMilliseconds / 1000 - at,
+    ));
+  }
 
   void _checkForStall() {
     // Deliberately runs while the media is still opening too: a stream that

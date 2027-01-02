@@ -47,7 +47,12 @@ class VisualEffectsService {
   final ValueNotifier<bool> reduceGlass = ValueNotifier(false);
 
   // Plain because the phone's too slow for the blur (or it's a TV).
-  bool _tooSlow = false;
+  bool get _tooSlow => slowDevice.value;
+  set _tooSlow(bool value) => slowDevice.value = value;
+
+  /// [isSlowDevice], telling when it changes (found too slow partway).
+  final ValueNotifier<bool> slowDevice = ValueNotifier(false);
+
   bool _powerSave = false;
   String? _version;
 
@@ -63,7 +68,8 @@ class VisualEffectsService {
   bool get needsProbe => _needsProbe;
 
   /// A TV, or a phone found too slow for the glass: heavy background work
-  /// (listening for subtitle timing) goes gently there.
+  /// (listening for subtitle timing) goes gently there, and the drifting
+  /// colours keep still (see AskClock).
   bool get isSlowDevice => _tooSlow;
   bool _needsProbe = false;
 

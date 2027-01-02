@@ -4,6 +4,8 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import '../enums/app_mode.dart';
 import '../services/app_mode_service.dart';
+import 'package:vector_graphics/vector_graphics_compat.dart'
+    show RenderingStrategy;
 
 /// Row of the mode cards (Popcorn / Ramen; Groovy / Library when they're
 /// on, see AppModeService.modes). The modes not chosen are small cards,
@@ -144,17 +146,23 @@ class _ModeOptionState extends State<ModeOption> {
         final badge = Center(
           child: Semantics(
             label: mode.label,
-            child: AnimatedOpacity(
-              opacity: isSelected ? 1 : _kUnchosenOpacity,
+            // Drawn as a picture made once, faded and tinted as it's drawn:
+            // an Opacity over a tinted vector drawing took two layers of
+            // its own on every frame.
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(end: isSelected ? 1 : _kUnchosenOpacity),
               duration: ModeOption.resize,
               curve: ModeOption.curve,
-              child: SvgPicture.asset(
+              builder: (context, shown, _) => SvgPicture.asset(
                 mode.logoAsset,
                 height: widget.size,
                 width: ModeOption.compactWidth - 24,
+                renderingStrategy: RenderingStrategy.raster,
                 colorFilter: mode.logoHasOwnColors
-                    ? null
-                    : ColorFilter.mode(modeColor, BlendMode.srcIn),
+                    ? ColorFilter.mode(Colors.white.withValues(alpha: shown),
+                        BlendMode.modulate)
+                    : ColorFilter.mode(
+                        modeColor.withValues(alpha: shown), BlendMode.srcIn),
               ),
             ),
           ),

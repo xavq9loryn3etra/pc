@@ -768,7 +768,7 @@ class SyncService {
 
   Future<DriveFile> _savePage(
       DriveStore store, SyncData page, String name, DriveFile? mine) async {
-    final bytes = DriveStore.encodePage(page);
+    final bytes = await DriveStore.packPage(page);
     DriveFile saved;
     try {
       saved = await store.save(id: mine?.id, name: name, bytes: bytes);

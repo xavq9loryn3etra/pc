@@ -204,15 +204,18 @@ class _RingPainter extends CustomPainter {
       r.rect.inflate(_gap),
       Radius.circular(r.radius + _gap),
     );
-    // A soft glow, then the ring itself.
-    canvas.drawRRect(
-      rrect,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 6
-        ..color = Colors.white.withValues(alpha: 0.35 * r.opacity)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
-    );
+    // A soft glow, then the ring itself. The glow's the look of a 6 wide line
+    // blurred by 8, as plain lines one inside the other: a real blur took
+    // four layers of its own on every frame the ring moved.
+    for (final (width, strength) in _glow) {
+      canvas.drawRRect(
+        rrect,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = width
+          ..color = Colors.white.withValues(alpha: 0.35 * strength * r.opacity),
+      );
+    }
     canvas.drawRRect(
       rrect,
       Paint()
@@ -221,6 +224,8 @@ class _RingPainter extends CustomPainter {
         ..color = Colors.white.withValues(alpha: r.opacity),
     );
   }
+
+  static const _glow = <(double, double)>[(42, 0.0137), (39, 0.0075), (36, 0.0105), (33, 0.0142), (30, 0.0183), (27, 0.0227), (24, 0.0268), (21, 0.0301), (18, 0.0321), (15, 0.0321), (12, 0.0299), (9, 0.0252), (6, 0.0183), (3, 0.0096)];
 
   @override
   bool shouldRepaint(_RingPainter old) => old.ring != ring;

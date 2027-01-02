@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../services/visual_effects_service.dart';
 import '../theme/app_theme.dart';
 
 /// The time Ask's drifting visuals share, in seconds: ticking about 30
@@ -11,7 +12,9 @@ import '../theme/app_theme.dart';
 /// stopped otherwise. One clock, so several on screen redraw together in
 /// one frame rather than each in its own — anything animating keeps the
 /// whole screen being redrawn, glass and all. 30 a second, not every
-/// frame, for the same reason: they drift slowly.
+/// frame, for the same reason: they drift slowly. On a TV, and any device
+/// found slow (VisualEffectsService.slowDevice), it doesn't tick at all:
+/// the colours are there, keeping still (owner, 2 Jan 2027).
 class AskClock {
   AskClock._();
 
@@ -21,6 +24,10 @@ class AskClock {
   static final _stopwatch = Stopwatch();
   static Timer? _timer;
   static int _users = 0;
+
+  /// Whether it's ticking.
+  @visibleForTesting
+  static bool get running => _timer != null;
 
   static void _join() {
     if (_users++ > 0) return;
@@ -43,6 +50,7 @@ class AskClock {
 /// [update] from didChangeDependencies and [dispose] from dispose.
 class AskClockSubscription with WidgetsBindingObserver {
   ValueListenable<TickerModeData>? _mode;
+  final _slow = VisualEffectsService().slowDevice;
   bool _observing = false;
   bool _foreground = true;
   bool _joined = false;
@@ -54,6 +62,9 @@ class AskClockSubscription with WidgetsBindingObserver {
     }
     _mode?.removeListener(_sync);
     _mode = TickerMode.getValuesNotifier(context)..addListener(_sync);
+    _slow
+      ..removeListener(_sync)
+      ..addListener(_sync);
     _sync();
   }
 
@@ -64,7 +75,8 @@ class AskClockSubscription with WidgetsBindingObserver {
   }
 
   void _sync() {
-    final run = _foreground && (_mode?.value.enabled ?? true);
+    final run =
+        _foreground && !_slow.value && (_mode?.value.enabled ?? true);
     if (run && !_joined) {
       AskClock._join();
       _joined = true;
@@ -76,6 +88,7 @@ class AskClockSubscription with WidgetsBindingObserver {
 
   void dispose() {
     _mode?.removeListener(_sync);
+    _slow.removeListener(_sync);
     if (_observing) WidgetsBinding.instance.removeObserver(this);
     if (_joined) AskClock._leave();
     _joined = false;

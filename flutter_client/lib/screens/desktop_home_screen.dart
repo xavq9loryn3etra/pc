@@ -77,7 +77,7 @@ class DesktopHomeScreen extends StatefulWidget {
   static String? _heroBackdropUrlFor(Movie m) =>
       m.backdropHighRes ?? m.backdrop ?? m.posterUrl;
   static String? _heroLogoUrlFor(Movie m) =>
-      m.logoUrl == null ? null : (m.logoHighRes ?? m.logoUrl!);
+      m.logoForHeight(_heroLogoHeight);
   static const double _heroLogoHeight = 150;
   // Cap the backdrop's decode to the screen width — it fills the whole
   // background, so it'd otherwise decode at the source's native resolution
@@ -530,7 +530,8 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
           listenable: heroResumeChanges,
           builder: (context, _) {
             final resuming = heroResumable(movie);
-            return Row(
+            return GlassGroup(
+                  child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             // The phone hero's buttons (MovieHeroBanner): a white More Info
@@ -550,6 +551,7 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
             if (resuming != null) ...[
               const SizedBox(width: 12),
               GlassActionButton(
+                grouped: true,
                 onTap: () => _onMovieSelect(movie),
                 child: const _HeroButtonLabel(
                   icon: Icon(Icons.info_outline_rounded, color: Colors.white),
@@ -559,6 +561,7 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
             ] else if (movie.trailerUrl != null) ...[
               const SizedBox(width: 12),
               GlassActionButton(
+                grouped: true,
                 onTap: () => widget.onTrailerHero(movie),
                 child: const _HeroButtonLabel(
                   icon: Icon(Icons.movie_creation_rounded, color: Colors.white),
@@ -576,6 +579,7 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
                           type: movie.type,
                         );
                 return GlassActionButton(
+                  grouped: true,
                   onTap: () =>
                       SavedMoviesService().toggleFavorite(movie),
                   child: _HeroButtonLabel(
@@ -591,7 +595,7 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
               },
             ),
           ],
-            );
+            ));
           },
         ).animate(value: from).fadeIn(delay: 400.ms),
       ],

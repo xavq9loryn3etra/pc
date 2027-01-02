@@ -20,7 +20,8 @@ import 'tv_focus.dart';
 /// is to its title — with the field and [trailing] (send, search) in it.
 ///
 /// The first time its [tab] is opened after the app starts, a line of
-/// [traceColors] runs once round its edge; never again that session.
+/// [traceColors] runs once round its edge (Ask's only: none without
+/// colours); never again that session.
 /// Each time the tab is opened, the field is selected, ready to type into:
 /// a phone's keyboard comes up, a computer's typing goes straight in, and
 /// on a TV the remote goes into the bar with the on-screen keyboard up
@@ -35,7 +36,7 @@ class GlassTextBar extends StatefulWidget {
     required this.leadingIcon,
     required this.leadingTooltip,
     required this.trailing,
-    required this.traceColors,
+    this.traceColors = const [],
     this.onLeadingPressed,
     this.showLeading = true,
     this.enabled = true,
@@ -178,7 +179,7 @@ class _GlassTextBarState extends State<GlassTextBar>
         _select();
       }
     });
-    if (GlassTextBar.takeFirstOpen(tab)) {
+    if (widget.traceColors.isNotEmpty && GlassTextBar.takeFirstOpen(tab)) {
       _traceTimer?.cancel();
       _traceTimer = Timer(widget.traceDelay, () {
         if (!mounted) return;
@@ -463,7 +464,31 @@ class _TracePainter extends CustomPainter {
   static const _length = 0.35;
   // Short enough that its colour and strength change smoothly along it.
   static const _pieces = 60;
-  static const _glowEvery = 10;
+  static const _glowEvery = 5;
+
+  // The glow, as strokes one inside the other: how far each reaches from
+  // the line, and how much it adds. Together they fall away as a 5 wide
+  // stroke blurred by 4 does — which the glow was, until each blurred
+  // stretch of it turned out to cost four passes over the screen: 24 a
+  // frame, and most frames late for the 2.4 s it runs (Galaxy S10).
+  static final List<(double, double)> _rings = () {
+    double at(double x) {
+      double bell(double d) => math.exp(-d * d / (2 * 4 * 4));
+      // The blurred stroke [x] from its middle: the bell curve summed
+      // across its width.
+      var sum = 0.0;
+      for (var i = 0; i < 10; i++) {
+        sum += bell(x - 2.5 + 0.25 + i * 0.5) * 0.5;
+      }
+      return sum / (4 * math.sqrt(2 * math.pi));
+    }
+
+    const step = 2.0;
+    return [
+      for (var r = 6 * step; r > 0; r -= step)
+        (r, at(r - step / 2) - at(r + step / 2)),
+    ];
+  }();
 
   Color _colorAt(double k) {
     if (colors.length == 1) return colors.first;
@@ -498,21 +523,39 @@ class _TracePainter extends CustomPainter {
 
     // Square ends, the pieces meeting edge to edge: round ends overlapped,
     // and the overlaps showed as brighter dots along the line.
-    final glow = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 5
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
+    final glow = Paint()..style = PaintingStyle.stroke;
     final line = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.6;
-    // The glow in a few longer stretches: blurred, their joins don't show.
+    // The glow in a few longer stretches: so faint, their joins don't show.
     for (var i = 0; i < _pieces; i += _glowEvery) {
       final k = (i + _glowEvery / 2) / _pieces;
-      canvas.drawPath(
-        _piece(metrics, total, head - length * (i + _glowEvery) / _pieces,
-            head - length * i / _pieces),
-        glow..color = _colorAt(k).withValues(alpha: 0.4 * (1 - k) * fade),
-      );
+      final piece = _piece(metrics, total,
+          head - length * (i + _glowEvery) / _pieces, head - length * i / _pieces);
+      final strength = 0.4 * (1 - k) * fade;
+      for (final (reach, share) in _rings) {
+        canvas.drawPath(
+          piece,
+          glow
+            ..strokeWidth = reach * 2
+            ..color = _colorAt(k).withValues(alpha: strength * share),
+        );
+      }
+    }
+    // Rounded off ahead of the line, as the blur was.
+    final tip = _tangentAt(metrics, (head % 1) * total);
+    if (tip != null) {
+      final k = _glowEvery / 2 / _pieces;
+      final cap = Paint();
+      for (final (reach, share) in _rings) {
+        canvas.drawArc(
+          Rect.fromCircle(center: tip.position, radius: reach),
+          -tip.angle - math.pi / 2,
+          math.pi,
+          true,
+          cap..color = _colorAt(k).withValues(alpha: 0.4 * (1 - k) * fade * share),
+        );
+      }
     }
     for (var i = 0; i < _pieces; i++) {
       final k = i / _pieces; // 0 at the head
@@ -522,6 +565,15 @@ class _TracePainter extends CustomPainter {
         line..color = _colorAt(k).withValues(alpha: (1 - k) * fade),
       );
     }
+  }
+
+  static ui.Tangent? _tangentAt(List<ui.PathMetric> metrics, double at) {
+    var offset = 0.0;
+    for (final m in metrics) {
+      if (at <= offset + m.length) return m.getTangentForOffset(at - offset);
+      offset += m.length;
+    }
+    return null;
   }
 
   // The outline from [from] to [to], shares of the way round (any number

@@ -117,6 +117,19 @@ SyncData pageWith({Map<String, Map<String, dynamic>> list = const {}, int? clear
 Map<String, dynamic> on(int t, Object v) => {'t': t, 'v': v};
 
 void main() {
+  test('a page packed in the background reads back the same', () async {
+    final page = SyncData();
+    page.items['settings'] = {
+      'x': {'t': 5, 'v': 'සිංහල'}
+    };
+    final bytes = await DriveStore.packPage(page);
+    final json = await DriveStore.unpack(bytes);
+    expect(SyncData.fromJson(json as Map<String, dynamic>).toJson(),
+        page.toJson());
+    await expectLater(
+        DriveStore.unpack(Uint8List.fromList([1, 2, 3])), throwsException);
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
   late _FakeDrive drive;
   final sync = SyncService();

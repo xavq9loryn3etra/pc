@@ -20,6 +20,7 @@ import '../widgets/glass_text_bar.dart';
 import '../services/movie_tab_service.dart';
 import '../services/search_history_service.dart';
 import '../services/tv_device.dart';
+import '../widgets/pixel_snap.dart';
 
 class SearchScreen extends StatefulWidget {
   /// Whose search: Popcorn's, or Ramen's (anime only).
@@ -317,13 +318,6 @@ class _SearchScreenState extends State<SearchScreen> {
                     ? _barFocus.requestFocus()
                     : _searchFocusNode.requestFocus();
               },
-        // The line round it on Search's first opening: its glow's colours
-        // (the mode's, TabGlow.forMode), the lightest at the head.
-        traceColors: [
-          TabGlow.forMode[2],
-          TabGlow.forMode[0],
-          TabGlow.forMode[1],
-        ],
         tab: BottomNavTab.search,
         mode: widget.mode,
         trailing: IconButton(
@@ -544,7 +538,7 @@ class _SearchScreenState extends State<SearchScreen> {
     } else {
       Navigator.push(
         context,
-        CupertinoPageRoute(builder: (context) => DetailsScreen(movie: movie)),
+        SlidingPageRoute(builder: (context) => DetailsScreen(movie: movie)),
       );
     }
   }

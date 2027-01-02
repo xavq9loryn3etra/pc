@@ -13,6 +13,16 @@ will notice. Keep each line short and free of technical words.
 - A new **middle or first** number (4.5.x → 4.6.0) is a big update: everyone
   older sees the full-screen update when they open the app.
 
+## 5.0.2
+
+- Smoother everywhere: scrolling, switching tabs and opening titles, on slower phones and computers too.
+- On Windows, Home no longer stutters when you scroll it right after opening Popcorn.
+- A title's page now fades in softly instead of popping in.
+- On slow connections, Popcorn shares less with others while your film is catching up, so more of your connection goes to the film.
+- Sharper film logos on the start screen and Home.
+- Top Rated is shorter: the 20 best films and series.
+- Fixed: links that open a title in Popcorn could cause an error.
+
 ## 5.0.1
 
 - Smoother films on slower laptops, where they could stutter or flash black: Popcorn now sharpens the picture only on computers fast enough for it.

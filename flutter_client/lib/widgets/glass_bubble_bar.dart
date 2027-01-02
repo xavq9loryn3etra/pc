@@ -401,7 +401,7 @@ class MovieTitleLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final logo = movie.logoUrl;
+    final logo = movie.logoForWidth(120);
     if (logo == null) {
       return Text(
         movie.title,

@@ -26,6 +26,7 @@ import '../services/app_mode_service.dart';
 import '../widgets/movie_poster.dart';
 import '../widgets/screen_scaffold.dart';
 import 'details_screen.dart';
+import '../widgets/pixel_snap.dart';
 
 /// One question asked on [AskScreen], and its answer once it's in.
 class _Turn {
@@ -463,7 +464,7 @@ class _AskScreenState extends State<AskScreen> {
 
   void _open(Movie movie) => Navigator.push(
         context,
-        CupertinoPageRoute(builder: (_) => DetailsScreen(movie: movie)),
+        SlidingPageRoute(builder: (_) => DetailsScreen(movie: movie)),
       );
 
   // The field's height, measured after each layout (it grows with longer

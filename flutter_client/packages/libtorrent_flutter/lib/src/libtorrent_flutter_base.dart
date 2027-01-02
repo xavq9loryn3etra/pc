@@ -155,6 +155,21 @@ bool _nativeSaveSessionState(int sessionAddress, String path) {
 
 typedef _EngineStatus = ({List<TorrentInfo> torrents, List<StreamInfo> streams});
 
+int _nativeAddMagnet(int sessionAddress, String magnetUri, String savePath) {
+  final b = TorrentBridgeBindings.open();
+  final m = magnetUri.toNativeUtf8();
+  final s = savePath.toNativeUtf8();
+  try {
+    final id = b.addMagnet(
+        Pointer<LtSessionOpaque>.fromAddress(sessionAddress), m, s, 0);
+    if (id < 0) throw Exception(b.lastError().toDartString());
+    return id;
+  } finally {
+    malloc.free(m);
+    malloc.free(s);
+  }
+}
+
 /// Makes the reading of the session at [sessionAddress]'s statuses, for a
 /// [BackgroundReader] (top-level: it's sent to its isolate, so it holds the
 /// address alone).
@@ -366,6 +381,18 @@ class LibtorrentFlutter {
     } finally {
       malloc.free(m); malloc.free(s);
     }
+  }
+
+  /// As [addMagnet], off the thread that draws: adding waits for the
+  /// engine's network thread (some 6 ms each on a PC that's idle, far more
+  /// on a phone or while that thread is busy), and opening a title adds
+  /// several at once.
+  Future<int> addMagnetInBackground(String magnetUri, [String? savePath]) {
+    if (_disposed) return Future.error(StateError('The engine is closed'));
+    final addr = _session.address;
+    final enhanced = TrackerManager.injectTrackers(magnetUri);
+    final path = savePath ?? _defaultSavePath;
+    return _inBackground(() => _nativeAddMagnet(addr, enhanced, path));
   }
 
   /// Add a torrent from a .torrent file path.

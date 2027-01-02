@@ -71,6 +71,16 @@ class FadingCoverImage extends StatefulWidget {
   final double fadeFrom;
   final double fadeTo;
 
+  /// How solid the picture is at its most (an episode that isn't out yet
+  /// is drawn at half).
+  final double opacity;
+
+  /// Without its colours.
+  final bool grey;
+
+  /// How long it takes to appear, when it wasn't ready at once.
+  final Duration fadeIn;
+
   const FadingCoverImage({
     super.key,
     required this.url,
@@ -79,29 +89,85 @@ class FadingCoverImage extends StatefulWidget {
     this.alignment = Alignment.center,
     this.fadeFrom = 0.55,
     this.fadeTo = 1,
+    this.opacity = 1,
+    this.grey = false,
+    this.fadeIn = Duration.zero,
   });
+
+  /// A picture already in hand drawn the same way (see EffectsRehearsal).
+  static Widget sample(ui.Image image) => CustomPaint(
+        size: Size.infinite,
+        painter: _FadingCoverPainter(
+            image, Alignment.center, 0.55, 1, const AlwaysStoppedAnimation(1)),
+      );
 
   @override
   State<FadingCoverImage> createState() => _FadingCoverImageState();
 }
 
-class _FadingCoverImageState extends State<FadingCoverImage> {
+class _FadingCoverImageState extends State<FadingCoverImage>
+    with SingleTickerProviderStateMixin {
   ImageStream? _stream;
-  ImageInfo? _info;
+  // What's drawn: the picture, or its copy without colours ([_toGrey]).
+  ui.Image? _image;
+  late final AnimationController _shown;
+
+  @override
+  void initState() {
+    super.initState();
+    _shown = AnimationController(vsync: this, value: 1);
+  }
+
   late final _listener = ImageStreamListener(
-    (info, _) {
-      if (!mounted) {
-        info.dispose();
-        return;
-      }
-      setState(() {
-        _info?.dispose();
-        _info = info;
-      });
+    (info, atOnce) {
+      final picture = info.image.clone();
+      info.dispose();
+      widget.grey ? _toGrey(picture, atOnce) : _show(picture, atOnce);
     },
     // Fails quietly: the glow under it shows on its own.
     onError: (_, __) {},
   );
+
+  void _show(ui.Image image, bool atOnce) {
+    if (!mounted) {
+      image.dispose();
+      return;
+    }
+    if (_image == null && !atOnce && widget.fadeIn > Duration.zero) {
+      _shown
+        ..duration = widget.fadeIn
+        ..forward(from: 0);
+    }
+    setState(() {
+      _image?.dispose();
+      _image = image;
+    });
+  }
+
+  /// Takes [picture]'s colours out once, for good: a colour filter over it
+  /// took a layer of its own on every frame.
+  Future<void> _toGrey(ui.Image picture, bool atOnce) async {
+    final recorder = ui.PictureRecorder();
+    Canvas(recorder).drawImage(
+        picture, Offset.zero, Paint()..colorFilter = _greyscale);
+    final drawing = recorder.endRecording();
+    try {
+      final grey = await drawing.toImage(picture.width, picture.height);
+      _show(grey, atOnce);
+    } catch (_) {
+      // Fails quietly, as a picture that won't load.
+    } finally {
+      drawing.dispose();
+      picture.dispose();
+    }
+  }
+
+  static const _greyscale = ColorFilter.matrix([
+    0.2126, 0.7152, 0.0722, 0, 0, //
+    0.2126, 0.7152, 0.0722, 0, 0, //
+    0.2126, 0.7152, 0.0722, 0, 0, //
+    0, 0, 0, 1, 0, //
+  ]);
 
   @override
   void didChangeDependencies() {
@@ -133,18 +199,20 @@ class _FadingCoverImageState extends State<FadingCoverImage> {
   @override
   void dispose() {
     _stream?.removeListener(_listener);
-    _info?.dispose();
+    _image?.dispose();
+    _shown.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final image = _info?.image;
+    final image = _image;
     if (image == null) return const SizedBox.expand();
     return CustomPaint(
       size: Size.infinite,
       painter: _FadingCoverPainter(
-          image, widget.alignment, widget.fadeFrom, widget.fadeTo),
+          image, widget.alignment, widget.fadeFrom, widget.fadeTo, _shown,
+          most: widget.opacity),
     );
   }
 }
@@ -154,8 +222,13 @@ class _FadingCoverPainter extends CustomPainter {
   final Alignment alignment;
   final double fadeFrom;
   final double fadeTo;
+  final Animation<double> shown;
+  final double most;
 
-  _FadingCoverPainter(this.image, this.alignment, this.fadeFrom, this.fadeTo);
+  _FadingCoverPainter(
+      this.image, this.alignment, this.fadeFrom, this.fadeTo, this.shown,
+      {this.most = 1})
+      : super(repaint: shown);
 
   // The fade, top to bottom: (fraction of the height, opacity).
   List<(double, double)> get _stops =>
@@ -163,7 +236,8 @@ class _FadingCoverPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (size.isEmpty) return;
+    final solid = shown.value * most;
+    if (size.isEmpty || solid <= 0) return;
     final imageSize = Size(image.width.toDouble(), image.height.toDouble());
     final fitted = applyBoxFit(BoxFit.cover, imageSize, size);
     // The part of the picture that covers the box.
@@ -178,7 +252,7 @@ class _FadingCoverPainter extends CustomPainter {
     for (final (at, opacity) in _stops) {
       final y = size.height * at;
       final sourceY = source.top + source.height * at;
-      final color = Colors.white.withValues(alpha: opacity);
+      final color = Colors.white.withValues(alpha: opacity * solid);
       positions.addAll([Offset(0, y), Offset(size.width, y)]);
       textureCoordinates.addAll(
           [Offset(source.left, sourceY), Offset(source.right, sourceY)]);
@@ -218,5 +292,7 @@ class _FadingCoverPainter extends CustomPainter {
       old.image != image ||
       old.alignment != alignment ||
       old.fadeFrom != fadeFrom ||
-      old.fadeTo != fadeTo;
+      old.fadeTo != fadeTo ||
+      old.shown != shown ||
+      old.most != most;
 }

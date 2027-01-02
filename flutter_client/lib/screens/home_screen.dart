@@ -24,6 +24,7 @@ import '../widgets/app_message.dart';
 import '../widgets/card_menu.dart';
 import '../widgets/floating_bottom_nav_bar.dart' show navBarAtTop;
 import '../widgets/smooth_scroll_controller.dart';
+import '../widgets/pixel_snap.dart';
 
 /// A video mode's home: Popcorn's ([AppMode.movies]) or Ramen's
 /// ([AppMode.anime]), the same page with each one's own lists.
@@ -83,6 +84,10 @@ class _MovieHomeScreenState extends State<MovieHomeScreen> {
   List<Movie> _heroMovies = [];
   List<Movie> _heroStandIns = const [];
   static const _heroCount = 10;
+
+  // Popcorn's Top Rated row, about as long as Trending (owner, 2 Jan 2027:
+  // up to 120 was too many).
+  static const _topRatedCount = 20;
 
   bool _loading = true;
   // Skeleton reveal stages after _loading turns false: fading out, then
@@ -163,7 +168,7 @@ class _MovieHomeScreenState extends State<MovieHomeScreen> {
           .where((m) => AppModeService.belongsIn(mode, isAnime: m.isAnime))
           .toList();
       trending = here(lists[0]);
-      topRated = here(lists[1]);
+      topRated = here(lists[1]).take(_topRatedCount).toList();
     }
 
     // New seasons' posters, meanwhile, so the row opens with them.
@@ -493,7 +498,7 @@ class _MovieHomeScreenState extends State<MovieHomeScreen> {
     // the common case of just glancing at a title and backing out).
     await Navigator.push(
       context,
-      CupertinoPageRoute(
+      SlidingPageRoute(
         builder: (_) => DetailsScreen(movie: movie, heroTag: heroTag),
       ),
     );

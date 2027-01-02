@@ -3379,8 +3379,9 @@ extension _PlayerSubtitles on _PlayerScreenState {
       final url = _streamUrl;
       // Confirmed when this copy was played before.
       final saved = await _savedTiming(track);
-      if (!mounted || _streamUrl != url || request != _subtitleSelectionRequest)
+      if (!mounted || _streamUrl != url || request != _subtitleSelectionRequest) {
         return;
+      }
       if (saved != null) {
         timing = (delay: saved.delay, speed: saved.speed);
         _autoSynced.add(track.id);
@@ -3429,8 +3430,9 @@ extension _PlayerSubtitles on _PlayerScreenState {
       final lang = track?.lang ?? '';
       SharedPreferences.getInstance().then((prefs) async {
         // The same choice again isn't a change to sync.
-        if (prefs.getString(_PlayerScreenState._subtitleLangPrefKey) == lang)
+        if (prefs.getString(_PlayerScreenState._subtitleLangPrefKey) == lang) {
           return;
+        }
         SyncLedger().touch('settings', _PlayerScreenState._subtitleLangPrefKey);
         await prefs.setString(_PlayerScreenState._subtitleLangPrefKey, lang);
       });

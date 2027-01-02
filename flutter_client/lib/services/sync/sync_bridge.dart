@@ -278,8 +278,9 @@ class SyncBridge {
           e.key == GeminiKeyService.prefsKey) {
         continue;
       }
-      if (prefs.getString(e.key) != e.value)
+      if (prefs.getString(e.key) != e.value) {
         await prefs.setString(e.key, e.value);
+      }
     }
     for (final key in drop) {
       if (key.startsWith(AudioLanguageService.keyPrefix) ||

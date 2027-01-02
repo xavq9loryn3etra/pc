@@ -270,7 +270,7 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
                   // Darkened background overlay
                   GestureDetector(
                     onTap: _closeSidePanel,
-                    child: Container(color: Colors.black.withOpacity(0.6)),
+                    child: Container(color: Colors.black.withValues(alpha: 0.6)),
                   ).animate().fadeIn(duration: 200.ms),
 
                   // Side panel
@@ -631,7 +631,7 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
       heroPrefix: heroPrefix,
       onMenu: onMenu,
       onPlay: onPlay,
-      onTap: onTap != null ? onTap : (movie) => widget.onMovieTap(movie),
+      onTap: onTap ?? (movie) => widget.onMovieTap(movie),
       posterHeight: posterHeight,
       posterWidth: posterWidth,
     );

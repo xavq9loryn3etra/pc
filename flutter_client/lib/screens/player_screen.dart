@@ -1370,7 +1370,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       // Back closes a panel, or else the player — via _close, to turn the
       // phone back first.
       canPop: false,
-      onPopInvoked: (didPop) {
+      onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         // On a TV: the seek bar's pointer goes back first (see
         // _onTvScrubKey).

@@ -58,11 +58,10 @@ class TimingMap {
       ]);
 
   @override
-  String toString() => 'speed ${speed.toStringAsFixed(4)}: ' +
-      points
+  String toString() => 'speed ${speed.toStringAsFixed(4)}: ${points
           .map((p) => '${(p.at / 60).toStringAsFixed(1)}m '
               '${p.delay >= 0 ? '+' : ''}${p.delay.toStringAsFixed(1)}')
-          .join(', ');
+          .join(', ')}';
 }
 
 /// Retiming a subtitle against another made for the copy playing — in any

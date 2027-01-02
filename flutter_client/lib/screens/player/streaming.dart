@@ -180,8 +180,8 @@ extension _PlayerStreaming on _PlayerScreenState {
       // Where a slow start's time goes (with the position lines in
       // _checkOpeningFinished).
       if (_isMediaOpening) {
-        print('[timing] opening: ' +
-            (isBuffering ? 'waiting for data' : 'has enough data') +
+        print('[timing] opening: '
+            '${isBuffering ? 'waiting for data' : 'has enough data'}'
             ' at ${_openingStopwatch.elapsedMilliseconds} ms');
       }
       _updateState(() => _isBuffering = isBuffering);
@@ -1041,7 +1041,7 @@ extension _PlayerStreaming on _PlayerScreenState {
     final prefs = await SharedPreferences.getInstance();
     final String imdbId = widget.details.imdbId ?? widget.details.id;
     final String key = _currentSeason != null && _currentEpisode != null
-        ? 'last_played_torrent_${imdbId}_${_currentSeason}_${_currentEpisode}'
+        ? 'last_played_torrent_${imdbId}_${_currentSeason}_$_currentEpisode'
         : 'last_played_torrent_$imdbId';
     await prefs.setString(key, stream.infoHash);
     await LastPlayedTorrents.rememberLanguage(prefs, key, widget.details);
@@ -1300,7 +1300,9 @@ extension _PlayerStreaming on _PlayerScreenState {
     // A quality picked plays, whether or not this one was paused.
     _heldByViewer = false;
     if (newStream.infoHash.toLowerCase() ==
-        _currentStream.infoHash.toLowerCase()) return;
+        _currentStream.infoHash.toLowerCase()) {
+      return;
+    }
 
     final savedPos = _resumePointForSwitch();
     final wasPlaying = _isPlaying;

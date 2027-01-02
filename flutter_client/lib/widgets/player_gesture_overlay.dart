@@ -569,7 +569,7 @@ class _PlayerGestureOverlayState extends State<PlayerGestureOverlay>
           width: 40,
           height: 180,
           decoration: BoxDecoration(
-            color: Colors.black.withOpacity(0.6),
+            color: Colors.black.withValues(alpha: 0.6),
             borderRadius: BorderRadius.circular(20),
           ),
           child: Column(

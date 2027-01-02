@@ -874,7 +874,7 @@ class _HeroDotsState extends State<HeroDots> {
 /// mid-slide (the side column opening) can't send it somewhere else.
 class _SlideActivity extends ScrollActivity {
   _SlideActivity(
-    ScrollPositionWithSingleContext position, {
+    ScrollPositionWithSingleContext super.position, {
     required double from,
     required double to,
     required Duration duration,
@@ -882,8 +882,7 @@ class _SlideActivity extends ScrollActivity {
     required TickerProvider vsync,
   })  : _position = position,
         _from = from,
-        _to = to,
-        super(position) {
+        _to = to {
     _controller = AnimationController(duration: duration, vsync: vsync)
       ..addListener(_tick);
     _controller

@@ -606,9 +606,10 @@ class SinhalaSubtitles {
         // and try again — saying so after a few tries, and going on
         // trying every minute after that (the limits are per minute).
         failures++;
-        if (failures == 4)
+        if (failures == 4) {
           await _stop("Gemini's free limit is reached for now. "
               "The subtitles will carry on when it's free again.");
+        }
         await Future<void>.delayed(
             Duration(seconds: failures >= 4 ? 60 : 10 * failures));
         continue;

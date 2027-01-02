@@ -310,7 +310,7 @@ class _MoviePosterState extends State<MoviePoster> {
               ? constraints.maxHeight
               : 400.0;
       return Hero(
-        tag: widget.heroTag ?? 'movie_${widget.movie.id}_${hashCode}',
+        tag: widget.heroTag ?? 'movie_${widget.movie.id}_$hashCode',
         child: Container(
           width:
               widget.width == double.infinity ? double.infinity : widget.width,

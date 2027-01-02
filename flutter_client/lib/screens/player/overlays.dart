@@ -96,10 +96,10 @@ extension _PlayerOverlays on _PlayerScreenState {
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
               colors: [
-                Colors.black.withOpacity(0.7),
+                Colors.black.withValues(alpha: 0.7),
                 Colors.transparent,
                 Colors.transparent,
-                Colors.black.withOpacity(_isPlaying ? 0.8 : 0.92),
+                Colors.black.withValues(alpha: _isPlaying ? 0.8 : 0.92),
               ],
               stops: const [0.0, 0.18, 0.6, 1.0],
             ),
@@ -118,8 +118,8 @@ extension _PlayerOverlays on _PlayerScreenState {
                     begin: Alignment.centerLeft,
                     end: Alignment.centerRight,
                     colors: [
-                      Colors.black.withOpacity(0.85),
-                      Colors.black.withOpacity(0.4),
+                      Colors.black.withValues(alpha: 0.85),
+                      Colors.black.withValues(alpha: 0.4),
                       Colors.transparent,
                     ],
                     stops: const [0.0, 0.35, 0.65],

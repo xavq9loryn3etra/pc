@@ -188,8 +188,9 @@ class SyncService {
 
   GoogleLink _link() {
     final link = GoogleLink.forThisDevice();
-    if (link == null)
+    if (link == null) {
       throw const SyncException(SyncProblem.other, 'not set up');
+    }
     return link;
   }
 
@@ -810,8 +811,9 @@ class SyncService {
     for (final e in fresh.entries) {
       // A newer app's page is read again each time, so this one keeps
       // knowing to hold off.
-      if (e.value.format <= SyncData.currentFormat)
+      if (e.value.format <= SyncData.currentFormat) {
         seen[e.key.id] = e.key.version;
+      }
     }
     final ids = files.map((f) => f.id).toSet();
     final saved = prefs.getString(_pageIdKey);

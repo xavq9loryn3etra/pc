@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../models/movie.dart';
@@ -127,7 +126,7 @@ class _EpisodeDrawerState extends State<EpisodeDrawer>
           // Full screen semi-transparent background
           Positioned.fill(
             child: Container(
-              color: Colors.black.withOpacity(0.8),
+              color: Colors.black.withValues(alpha: 0.8),
             ),
           ),
 
@@ -189,7 +188,7 @@ class _EpisodeDrawerState extends State<EpisodeDrawer>
                                   Text(
                                     "Season ${widget.currentSeason}",
                                     style: TextStyle(
-                                      color: Colors.white.withOpacity(0.6),
+                                      color: Colors.white.withValues(alpha: 0.6),
                                       fontSize: 14,
                                     ),
                                   ),
@@ -250,7 +249,7 @@ class _EpisodeDrawerState extends State<EpisodeDrawer>
       builder: (btnContext) {
         return TextButton.icon(
           style: TextButton.styleFrom(
-            backgroundColor: Colors.white.withOpacity(0.08),
+            backgroundColor: Colors.white.withValues(alpha: 0.08),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(6),
             ),
@@ -359,7 +358,7 @@ class _EpisodeDrawerState extends State<EpisodeDrawer>
                   borderRadius: BorderRadius.circular(16),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withOpacity(0.3),
+                      color: Colors.black.withValues(alpha: 0.3),
                       blurRadius: 10,
                       offset: const Offset(0, 5),
                     ),
@@ -370,7 +369,7 @@ class _EpisodeDrawerState extends State<EpisodeDrawer>
                     // frosted/glow visual language.
                     if (isCurrent)
                       BoxShadow(
-                        color: AppTheme.accent.withOpacity(0.35),
+                        color: AppTheme.accent.withValues(alpha: 0.35),
                         blurRadius: 14,
                         spreadRadius: -6,
                         offset: const Offset(0, 6),
@@ -385,7 +384,7 @@ class _EpisodeDrawerState extends State<EpisodeDrawer>
                       CachedNetworkImage(
                         imageUrl: (widget.movie.backdrop ?? widget.movie.posterUrl)!,
                         fit: BoxFit.cover,
-                        color: Colors.black.withOpacity(0.6),
+                        color: Colors.black.withValues(alpha: 0.6),
                         colorBlendMode: BlendMode.darken,
                         memCacheWidth: (cardWidth *
                                 MediaQuery.of(context).devicePixelRatio)
@@ -395,7 +394,7 @@ class _EpisodeDrawerState extends State<EpisodeDrawer>
                       CachedNetworkImage(
                         imageUrl: ep.stillPath!,
                         fit: BoxFit.cover,
-                        color: isWatched ? Colors.black.withOpacity(0.6) : null,
+                        color: isWatched ? Colors.black.withValues(alpha: 0.6) : null,
                         colorBlendMode: isWatched ? BlendMode.darken : null,
                         memCacheWidth: (cardWidth *
                                 MediaQuery.of(context).devicePixelRatio)
@@ -418,7 +417,7 @@ class _EpisodeDrawerState extends State<EpisodeDrawer>
                           width: 46,
                           height: 46,
                           decoration: BoxDecoration(
-                            color: Colors.black.withOpacity(0.6),
+                            color: Colors.black.withValues(alpha: 0.6),
                             shape: BoxShape.circle,
                           ),
                           child: const Icon(Icons.play_arrow_rounded,
@@ -462,7 +461,7 @@ class _EpisodeDrawerState extends State<EpisodeDrawer>
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(16),
                             border: Border.all(
-                              color: Colors.white.withOpacity(0.1),
+                              color: Colors.white.withValues(alpha: 0.1),
                               width: 1,
                               strokeAlign: BorderSide.strokeAlignInside,
                             ),
@@ -511,7 +510,7 @@ class _EpisodeDrawerState extends State<EpisodeDrawer>
                     ? Colors.white
                     : (isWatched || isFuture)
                         ? Colors.white38
-                        : Colors.white.withOpacity(0.9),
+                        : Colors.white.withValues(alpha: 0.9),
               ),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,

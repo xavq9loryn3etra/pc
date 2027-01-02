@@ -163,12 +163,9 @@ class WebPlayerMobile extends WebPlayerPlatform {
     super.season,
     super.episode,
     super.episodes,
-    List<Season>? seasons,
-    required Movie details,
-  }) : super(
-          seasons: seasons,
-          details: details,
-        );
+    super.seasons,
+    required super.details,
+  });
 
   @override
   State<WebPlayerMobile> createState() => _WebPlayerMobileState();

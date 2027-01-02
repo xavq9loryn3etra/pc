@@ -7,10 +7,10 @@ class DesktopDetailsPanel extends StatelessWidget {
   final VoidCallback onClose;
 
   const DesktopDetailsPanel({
-    Key? key,
+    super.key,
     required this.movie,
     required this.onClose,
-  }) : super(key: key);
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -21,7 +21,7 @@ class DesktopDetailsPanel extends StatelessWidget {
         color: const Color(0xFF141414), // Matches app background
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.5),
+            color: Colors.black.withValues(alpha: 0.5),
             blurRadius: 30,
             spreadRadius: 5,
             offset: const Offset(-5, 0),

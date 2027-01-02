@@ -30,7 +30,7 @@ import 'web_player/web_player.dart';
 import 'player_screen.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'dart:ui'; // For BackdropFilter
+// For BackdropFilter
 import '../widgets/glass_blur.dart';
 import '../widgets/highlight_sweep.dart';
 import '../widgets/glass_dialog.dart' show showGlassSheet;
@@ -1860,8 +1860,8 @@ class _DetailsScreenState extends State<DetailsScreen> {
                                                             BoxShadow(
                                                               color: Colors
                                                                   .white
-                                                                  .withOpacity(
-                                                                      0.15),
+                                                                  .withValues(
+                                                                      alpha: 0.15),
                                                               blurRadius: 12,
                                                               offset:
                                                                   const Offset(
@@ -1970,8 +1970,8 @@ class _DetailsScreenState extends State<DetailsScreen> {
                                                             BoxShadow(
                                                               color: Colors
                                                                   .white
-                                                                  .withOpacity(
-                                                                      0.15),
+                                                                  .withValues(
+                                                                      alpha: 0.15),
                                                               blurRadius: 12,
                                                               offset:
                                                                   const Offset(
@@ -2526,7 +2526,7 @@ class TorrentQualitySelectorSheet extends StatefulWidget {
   /// that lookup came back empty, which is also how a failed one ends.
   final Future<List<TorrentStream>>? prefetchedStreams;
 
-  const TorrentQualitySelectorSheet({
+  const TorrentQualitySelectorSheet({super.key, 
     required this.imdbId,
     required this.type,
     this.season,
@@ -3206,12 +3206,12 @@ class _TorrentQualitySelectorSheetState
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(Icons.language_rounded,
-                  size: 16, color: Colors.white.withOpacity(0.5)),
+                  size: 16, color: Colors.white.withValues(alpha: 0.5)),
               const SizedBox(width: 6),
               Text(
                 'Alternative Web Servers (No Torrenting)',
                 style: TextStyle(
-                  color: Colors.white.withOpacity(0.5),
+                  color: Colors.white.withValues(alpha: 0.5),
                   fontSize: 13,
                   fontWeight: FontWeight.w500,
                   decoration: TextDecoration.underline,
@@ -3219,7 +3219,7 @@ class _TorrentQualitySelectorSheetState
               ),
               const SizedBox(width: 4),
               Icon(Icons.arrow_drop_up_rounded,
-                  size: 16, color: Colors.white.withOpacity(0.5)),
+                  size: 16, color: Colors.white.withValues(alpha: 0.5)),
             ],
           ),
         ),
@@ -3240,7 +3240,7 @@ class _TorrentQualitySelectorSheetState
               value: 'moviesapi',
               child: Text(
                 'Server 2',
-                style: const TextStyle(
+                style: TextStyle(
                     color: Colors.white, fontWeight: FontWeight.bold),
               ),
             ),
@@ -3248,7 +3248,7 @@ class _TorrentQualitySelectorSheetState
               value: '2embed',
               child: Text(
                 'Server 3',
-                style: const TextStyle(
+                style: TextStyle(
                     color: Colors.white, fontWeight: FontWeight.bold),
               ),
             ),
@@ -3278,7 +3278,7 @@ class ProviderLogo extends StatelessWidget {
   final StreamingProvider provider;
   final double size;
 
-  const ProviderLogo({required this.provider, required this.size});
+  const ProviderLogo({super.key, required this.provider, required this.size});
 
   @override
   Widget build(BuildContext context) {

@@ -726,8 +726,8 @@ class TvGroupState extends State<TvGroup> {
   }
 
   @override
-  void didUpdateWidget(TvGroup old) {
-    super.didUpdateWidget(old);
+  void didUpdateWidget(TvGroup oldWidget) {
+    super.didUpdateWidget(oldWidget);
     TvFocusRing.setRadius(_node, widget.borderRadius);
   }
 

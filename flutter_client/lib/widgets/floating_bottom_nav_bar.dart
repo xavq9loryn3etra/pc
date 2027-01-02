@@ -86,8 +86,9 @@ List<Rect> _pillSlots(BuildContext context, List<BottomNavTab> tabs) {
   final widths = [
     for (final tab in tabs)
       () {
-        if (tab == BottomNavTab.ai)
+        if (tab == BottomNavTab.ai) {
           return 15 + _kAskLogoWidth.ceilToDouble() + 18;
+        }
         final text = TextPainter(
           text: TextSpan(text: _pillLabel(tab), style: style),
           textDirection: TextDirection.ltr,

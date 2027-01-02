@@ -160,7 +160,7 @@ extension _PlayerSound on _PlayerScreenState {
         );
         if (ep.name.isNotEmpty) {
           artist = widget.movie.title;
-          title = 'S${_currentSeason}E${_currentEpisode} · ${ep.name}';
+          title = 'S${_currentSeason}E$_currentEpisode · ${ep.name}';
         }
       }
 

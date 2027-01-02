@@ -82,6 +82,7 @@ class _BookDetailsScreenState extends State<BookDetailsScreen> {
 
       // 2. Fallback to sample if no real book found (for demo purposes)
       if (downloadUrl == null) {
+        if (!mounted) return;
         showAppMessage(
           context,
           "Couldn't find a copy of this book, so opening a sample instead.",
@@ -177,7 +178,7 @@ class _BookDetailsScreenState extends State<BookDetailsScreen> {
                           ),
                         ),
                         Container(
-                          color: Colors.black.withOpacity(0.3),
+                          color: Colors.black.withValues(alpha: 0.3),
                         ),
                       ],
                     ),
@@ -190,7 +191,7 @@ class _BookDetailsScreenState extends State<BookDetailsScreen> {
                       decoration: BoxDecoration(
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.black.withOpacity(0.5),
+                            color: Colors.black.withValues(alpha: 0.5),
                             blurRadius: 20,
                             spreadRadius: 5,
                           ),

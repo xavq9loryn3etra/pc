@@ -84,7 +84,6 @@ class AppTheme {
         primary: primary,
         secondary: accentColor,
         surface: surfaceColor,
-        background: scaffoldColor,
         onSurface: Colors.white,
       ),
 
